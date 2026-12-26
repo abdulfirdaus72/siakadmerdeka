@@ -11,6 +11,7 @@ import firebaseConfig from '../../firebase-applet-config.json';
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
 export const auth = getAuth(app);
+export const basicGoogleProvider = new GoogleAuthProvider();
 export const googleProvider = new GoogleAuthProvider();
 export const WORKSPACE_SCOPES = [
   'https://www.googleapis.com/auth/spreadsheets',
@@ -39,10 +40,8 @@ export const clearWorkspaceAccessToken = (): void => {
 };
 
 export const signInWithGoogle = async () => {
-  const result = await signInWithPopup(auth, googleProvider);
-  const credential = GoogleAuthProvider.credentialFromResult(result);
-  cachedWorkspaceToken = credential?.accessToken ?? null;
-  return result;
+  cachedWorkspaceToken = null;
+  return signInWithPopup(auth, basicGoogleProvider);
 };
 
 export const connectGoogleWorkspace = async (): Promise<string> => {
@@ -50,7 +49,7 @@ export const connectGoogleWorkspace = async (): Promise<string> => {
   const credential = GoogleAuthProvider.credentialFromResult(result);
   if (!credential?.accessToken) {
     throw new Error(
-      'Izin Google Drive & Sheets belum diberikan. Silakan coba lagi dan setujui akses.'
+      'Izin Google Workspace belum diberikan. Silakan coba lagi dan setujui akses.'
     );
   }
   cachedWorkspaceToken = credential.accessToken;

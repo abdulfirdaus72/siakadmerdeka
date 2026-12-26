@@ -14,6 +14,7 @@ import {
   normalizeStudentBiodata,
   normalizeSubjectInput,
   normalizeTPInput,
+  parseStudentEmailImportRows,
   parseStudentImportRows,
 } from './academicLogic';
 import {
@@ -525,3 +526,82 @@ test('normalizeTPInput validates required fields and enforces Firestore bounds',
     assert.equal(valid.data.description, 'Menganalisis konsep matriks dan aplikasinya.');
   }
 });
+
+test('parseStudentEmailImportRows matches NISN including leading-zero fallback and flags errors', () => {
+  const classes: SchoolClass[] = [
+    {
+      id: 'cls-12a',
+      name: 'XII-7',
+      gradeLevel: 12,
+      program: 'STEM',
+      homeroomTeacherId: '',
+      academicYearId: 'ay-1',
+    },
+  ];
+  const existingUsers: AcademicUser[] = [
+    {
+      id: 's-1',
+      roleId: 'siswa',
+      name: 'Naufal Alfi',
+      identifier: '0088899509',
+      classId: 'cls-12a',
+    },
+    {
+      id: 's-2',
+      roleId: 'siswa',
+      name: 'Siti Rahma',
+      identifier: '0088899510',
+      email: 'siti.lama@sma.belajar.id',
+      classId: 'cls-12a',
+    },
+    {
+      id: 's-3',
+      roleId: 'siswa',
+      name: 'Budi Santoso',
+      identifier: '0088899511',
+      email: 'budi@sma.belajar.id',
+      classId: 'cls-12a',
+    },
+    {
+      id: 'g-1',
+      roleId: 'guru',
+      name: 'Pak Guru',
+      identifier: '19800101',
+      email: 'guru@guru.sma.belajar.id',
+    },
+  ];
+
+  const rows: unknown[][] = [
+    ['DAFTAR AKUN BELAJAR.ID'],
+    ['No', 'Nama', 'NISN', 'Akun belajar.id'],
+    [1, 'Naufal Alfi', 88899509, 'naufal@sma.belajar.id'], // leading zero dropped by Excel
+    [2, 'Siti Rahma', '0088899510', 'siti.baru@sma.belajar.id'], // overwrite existing
+    [3, 'Budi Santoso', '0088899511', 'BUDI@sma.belajar.id'], // unchanged (case-insensitive)
+    [4, 'Tanpa Data', '0099999999', 'asing@sma.belajar.id'], // unmatched NISN
+    [5, 'Email Guru', '0088899509', 'guru@guru.sma.belajar.id'], // dup NISN in file
+    [6, 'Format Salah', '0088899512', 'bukan-email'], // invalid email
+  ];
+
+  const resOverwrite = parseStudentEmailImportRows(rows, existingUsers, classes, {
+    overwriteExisting: true,
+  });
+  assert.equal(resOverwrite.updates.length, 2);
+  assert.equal(resOverwrite.updates[0].studentId, 's-1');
+  assert.equal(resOverwrite.updates[0].newEmail, 'naufal@sma.belajar.id');
+  assert.equal(resOverwrite.updates[1].studentId, 's-2');
+  assert.equal(resOverwrite.updates[1].currentEmail, 'siti.lama@sma.belajar.id');
+  assert.equal(resOverwrite.updates[1].newEmail, 'siti.baru@sma.belajar.id');
+  assert.equal(resOverwrite.unchangedCount, 1);
+  assert.equal(resOverwrite.skippedExistingCount, 0);
+  assert.equal(resOverwrite.unmatchedRows.length, 1);
+  assert.equal(resOverwrite.unmatchedRows[0].identifier, '0099999999');
+  assert.equal(resOverwrite.errors.length, 2);
+
+  const resNoOverwrite = parseStudentEmailImportRows(rows, existingUsers, classes, {
+    overwriteExisting: false,
+  });
+  assert.equal(resNoOverwrite.updates.length, 1);
+  assert.equal(resNoOverwrite.updates[0].studentId, 's-1');
+  assert.equal(resNoOverwrite.skippedExistingCount, 1);
+});
+

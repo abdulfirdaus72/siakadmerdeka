@@ -1,6 +1,6 @@
 import writeXlsxFile from 'write-excel-file/browser';
 import readXlsxFile from 'read-excel-file/browser';
-import { SchoolClass } from '../types/academic';
+import { AcademicUser, SchoolClass } from '../types/academic';
 
 export interface ExcelSheetData {
   name: string;
@@ -11,7 +11,7 @@ export async function downloadStudentTemplate(classes: SchoolClass[]): Promise<v
   const headerTitles = [
     'Nama Lengkap *',
     'NISN *',
-    'Nama Panggilan',
+    'Email',
     'Kelas',
     'Jenis Kelamin (L/P)',
     'NIS',
@@ -55,7 +55,7 @@ export async function downloadStudentTemplate(classes: SchoolClass[]): Promise<v
       'Wajib diisi, unik per siswa (maksimal 64 karakter). Gunakan format Teks (awali tanda petik \') agar angka 0 di depan tidak hilang.',
       "'0088899509",
     ],
-    ['Nama Panggilan', 'Opsional. Nama panggilan siswa sehari-hari.', 'Naufal'],
+    ['Email', 'Opsional. Email akun Google / belajar.id siswa untuk pencocokan login otomatis.', 'naufal@sma.belajar.id'],
     [
       'Kelas',
       'Opsional. Isi nama kelas di Data Master (format fleksibel: contoh XII 7, XII-7, atau 12-7 otomatis dicocokkan). Atau kosongkan lalu pilih Kelas Default saat upload.',
@@ -181,3 +181,113 @@ export async function readStudentExcelFile(file: File): Promise<unknown[][]> {
   const picked = pickDefaultStudentSheet(sheets);
   return picked ? picked.rows : [];
 }
+
+function sheetLooksLikeEmailHeader(rows: unknown[][]): boolean {
+  const limit = Math.min(rows.length, 15);
+  for (let i = 0; i < limit; i += 1) {
+    const row = rows[i];
+    if (!Array.isArray(row)) continue;
+    const text = row
+      .map((c) => String(c ?? '').toLowerCase())
+      .join(' | ');
+    if (
+      text.includes('nisn') &&
+      (text.includes('email') || text.includes('e-mail') || text.includes('surel') || text.includes('belajar'))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function pickDefaultEmailSheet(sheets: ExcelSheetData[]): ExcelSheetData | null {
+  if (sheets.length === 0) return null;
+  const nonGuide = sheets.filter((s) => !isGuideSheetName(s.name));
+  const pool = nonGuide.length > 0 ? nonGuide : sheets;
+
+  const exact = pool.find(
+    (s) => s.name.trim().toLowerCase() === 'sumber email siswa' && sheetHasNonEmptyRow(s.rows)
+  );
+  if (exact) return exact;
+
+  const headerMatch = pool.find((s) => sheetLooksLikeEmailHeader(s.rows));
+  if (headerMatch) return headerMatch;
+
+  const firstNonEmpty = pool.find((s) => sheetHasNonEmptyRow(s.rows));
+  return firstNonEmpty ?? pool[0] ?? sheets[0];
+}
+
+export async function downloadStudentEmailTemplate(
+  students: AcademicUser[],
+  classes: SchoolClass[]
+): Promise<void> {
+  const classMap = new Map(classes.map((c) => [c.id, c.name]));
+  const headerTitles = [
+    'NISN *',
+    'Nama Siswa (Referensi)',
+    'Kelas (Referensi)',
+    'Email *',
+  ];
+  const headerRow = headerTitles.map((title) => ({
+    value: title,
+    fontWeight: 'bold' as const,
+  }));
+
+  const sortedStudents = [...students]
+    .filter((u) => u.roleId === 'siswa')
+    .sort((a, b) => {
+      const clsA = classMap.get(a.classId ?? '') ?? '';
+      const clsB = classMap.get(b.classId ?? '') ?? '';
+      if (clsA !== clsB) return clsA.localeCompare(clsB);
+      return a.name.localeCompare(b.name);
+    });
+
+  const dataRows = sortedStudents.map((student) => [
+    String(student.identifier ?? ''),
+    student.name,
+    classMap.get(student.classId ?? '') ?? '',
+    student.email ?? '',
+  ]);
+
+  const guideRows = [
+    [
+      { value: 'Kolom', fontWeight: 'bold' as const },
+      { value: 'Keterangan', fontWeight: 'bold' as const },
+      { value: 'Contoh Isian', fontWeight: 'bold' as const },
+    ],
+    [
+      'NISN *',
+      'Wajib diisi sebagai kunci pencocokan ke data siswa yang sudah terdaftar di database.',
+      "'0088899509",
+    ],
+    [
+      'Nama Siswa (Referensi)',
+      'Opsional. Hanya sebagai acuan saat mengisi email, tidak akan menimpa nama siswa di database.',
+      'NAUFAL ALFI AL JAWI',
+    ],
+    [
+      'Kelas (Referensi)',
+      'Opsional. Hanya sebagai acuan saat mengisi email.',
+      classes[0]?.name ?? 'XII-7',
+    ],
+    [
+      'Email *',
+      'Wajib diisi email Google / belajar.id siswa. File Excel bebas selama memiliki kolom NISN dan Email.',
+      'naufal@sma.belajar.id',
+    ],
+  ];
+
+  await writeXlsxFile([
+    {
+      sheet: 'Sumber Email Siswa',
+      data: [headerRow, ...dataRows],
+      columns: [{ width: 20 }, { width: 32 }, { width: 18 }, { width: 34 }],
+    },
+    {
+      sheet: 'Panduan',
+      data: guideRows,
+      columns: [{ width: 26 }, { width: 64 }, { width: 30 }],
+    },
+  ]).toFile('format-sumber-email-siswa.xlsx');
+}
+

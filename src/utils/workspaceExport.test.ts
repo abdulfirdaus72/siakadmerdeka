@@ -56,7 +56,7 @@ test('buildStudentsExportRows preserves leading zeros and biodata columns', () =
       roleId: 'siswa',
       name: 'Naufal Alfi',
       identifier: '0088899509',
-      nickname: 'Naufal',
+      email: 'naufal@sma.belajar.id',
       classId: 'c-1',
       gender: 'L',
       studentBiodata: { nis: '242510282', fatherName: 'Samsul Anwar' },
@@ -64,10 +64,11 @@ test('buildStudentsExportRows preserves leading zeros and biodata columns', () =
   ];
   const rows = buildStudentsExportRows(users, classes);
   assert.equal(rows.length, 2);
+  assert.equal(rows[0][3], 'Email');
   assert.equal(rows[1][0], 'Naufal Alfi');
   assert.equal(rows[1][1], '0088899509');
   assert.equal(rows[1][2], '242510282');
-  assert.equal(rows[1][3], 'Naufal');
+  assert.equal(rows[1][3], 'naufal@sma.belajar.id');
   assert.equal(rows[1][4], 'XII 7');
   assert.equal(rows[1][16], 'Samsul Anwar');
 });

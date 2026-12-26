@@ -822,8 +822,8 @@ export function parseStudentImportRows(
   const nisnIdx = findCol(['nisn', 'identifier', 'nip', 'nik'], 1);
   const nicknameIdx = hasKnownHeader
     ? findOptionalCol(['nama panggilan', 'panggilan', 'nickname'])
-    : 2;
-  const emailIdx = hasKnownHeader ? findOptionalCol(['email', 'e-mail', 'surel']) : -1;
+    : -1;
+  const emailIdx = hasKnownHeader ? findOptionalCol(['email', 'e-mail', 'surel']) : 2;
   const classIdx = findCol(['kelas', 'rombel'], 3, ['diterima', 'asal']);
   const genderIdx = findCol(['jenis kelamin l p', 'jenis kelamin', 'kelamin', 'gender', 'jk', 'l p'], 4);
 
@@ -1021,4 +1021,294 @@ export function parseStudentImportRows(
   return { validRows, errors };
 }
 
+export interface ParsedStudentEmailUpdateRow {
+  rowNumber: number;
+  studentId: string;
+  studentName: string;
+  identifier: string;
+  className?: string;
+  currentEmail?: string;
+  newEmail: string;
+}
 
+export interface StudentEmailUnmatchedRow {
+  rowNumber: number;
+  identifier: string;
+  email: string;
+  reason: string;
+}
+
+export interface StudentEmailImportResult {
+  updates: ParsedStudentEmailUpdateRow[];
+  unchangedCount: number;
+  skippedExistingCount: number;
+  unmatchedRows: StudentEmailUnmatchedRow[];
+  errors: StudentImportError[];
+}
+
+function canonicalDigitsKey(raw: string): string | null {
+  const cleaned = raw.trim();
+  if (!/^\d+$/.test(cleaned)) return null;
+  const stripped = cleaned.replace(/^0+/, '');
+  return stripped || '0';
+}
+
+function detectEmailHeaderRowIndex(rows: unknown[][]): {
+  index: number;
+  nisnIdx: number;
+  emailIdx: number;
+  hasKnownHeader: boolean;
+} {
+  const scanLimit = Math.min(rows.length, 15);
+  let bestIndex = 0;
+  let bestScore = 0;
+  let bestNisnIdx = -1;
+  let bestEmailIdx = -1;
+
+  for (let i = 0; i < scanLimit; i += 1) {
+    const row = rows[i];
+    if (!Array.isArray(row) || row.length === 0) continue;
+    const normalized = row.map(normalizeHeaderCell);
+
+    let nisnIdx = -1;
+    let emailIdx = -1;
+    for (let c = 0; c < normalized.length; c += 1) {
+      const h = normalized[c];
+      if (!h) continue;
+      if (
+        nisnIdx === -1 &&
+        (h === 'nisn' ||
+          h.includes('nisn') ||
+          h === 'identifier' ||
+          h.includes('nomor induk siswa nasional'))
+      ) {
+        nisnIdx = c;
+      }
+      if (
+        emailIdx === -1 &&
+        (h === 'email' ||
+          h.includes('email') ||
+          h.includes('e mail') ||
+          h.includes('surel') ||
+          h.includes('belajar id') ||
+          h.includes('akun belajar') ||
+          h.includes('alamat email'))
+      ) {
+        emailIdx = c;
+      }
+    }
+
+    const score = (nisnIdx >= 0 ? 1 : 0) + (emailIdx >= 0 ? 1 : 0);
+    if (score > bestScore && nisnIdx !== emailIdx) {
+      bestScore = score;
+      bestIndex = i;
+      bestNisnIdx = nisnIdx;
+      bestEmailIdx = emailIdx;
+    }
+    if (bestScore === 2) break;
+  }
+
+  if (bestScore === 2) {
+    return {
+      index: bestIndex,
+      nisnIdx: bestNisnIdx,
+      emailIdx: bestEmailIdx,
+      hasKnownHeader: true,
+    };
+  }
+
+  return {
+    index: 0,
+    nisnIdx: 0,
+    emailIdx: 1,
+    hasKnownHeader: false,
+  };
+}
+
+export function parseStudentEmailImportRows(
+  rows: unknown[][],
+  existingUsers: AcademicUser[],
+  existingClasses: SchoolClass[],
+  options?: { overwriteExisting?: boolean }
+): StudentEmailImportResult {
+  const overwriteExisting = options?.overwriteExisting ?? true;
+  if (!rows || rows.length === 0) {
+    return {
+      updates: [],
+      unchangedCount: 0,
+      skippedExistingCount: 0,
+      unmatchedRows: [],
+      errors: [
+        {
+          rowNumber: 1,
+          message: 'File Excel kosong atau belum berisi data.',
+        },
+      ],
+    };
+  }
+
+  const headerInfo = detectEmailHeaderRowIndex(rows);
+  const startIndex = headerInfo.hasKnownHeader ? headerInfo.index + 1 : 0;
+
+  const classMap = new Map<string, string>();
+  for (const c of existingClasses) {
+    classMap.set(c.id, c.name);
+  }
+
+  const students = existingUsers.filter((u) => u.roleId === 'siswa');
+  const studentByExactNisn = new Map<string, AcademicUser[]>();
+  const studentByNumericNisn = new Map<string, AcademicUser[]>();
+
+  for (const student of students) {
+    const exactKey = cleanCellValue(student.identifier).toLowerCase();
+    if (exactKey) {
+      const list = studentByExactNisn.get(exactKey) ?? [];
+      list.push(student);
+      studentByExactNisn.set(exactKey, list);
+    }
+    const numericKey = canonicalDigitsKey(cleanCellValue(student.identifier));
+    if (numericKey) {
+      const list = studentByNumericNisn.get(numericKey) ?? [];
+      list.push(student);
+      studentByNumericNisn.set(numericKey, list);
+    }
+  }
+
+  const existingEmailOwner = new Map<string, string>();
+  for (const user of existingUsers) {
+    const emailKey = cleanCellValue(user.email).toLowerCase();
+    if (emailKey) {
+      existingEmailOwner.set(emailKey, user.id);
+    }
+  }
+
+  const seenNisn = new Set<string>();
+  const seenEmails = new Set<string>();
+  const updates: ParsedStudentEmailUpdateRow[] = [];
+  const unmatchedRows: StudentEmailUnmatchedRow[] = [];
+  const errors: StudentImportError[] = [];
+  let unchangedCount = 0;
+  let skippedExistingCount = 0;
+
+  for (let i = startIndex; i < rows.length; i += 1) {
+    const row = rows[i] ?? [];
+    const rowNumber = i + 1;
+    const isRowEmpty = row.every((cell) => cleanCellValue(cell) === '');
+    if (isRowEmpty) continue;
+
+    const rawNisn = cleanCellValue(row[headerInfo.nisnIdx]).slice(0, 64);
+    const rawEmail = cleanCellValue(row[headerInfo.emailIdx]).slice(0, 200);
+
+    if (!rawNisn && !rawEmail) continue;
+
+    if (!rawNisn) {
+      errors.push({ rowNumber, message: 'NISN wajib diisi.' });
+      continue;
+    }
+
+    if (!rawEmail || PLACEHOLDER_EMAIL_VALUES.has(rawEmail.toLowerCase())) {
+      errors.push({ rowNumber, message: `Email untuk NISN "${rawNisn}" kosong.` });
+      continue;
+    }
+
+    if (rawEmail.length < 3 || !rawEmail.includes('@') || !rawEmail.includes('.')) {
+      errors.push({ rowNumber, message: `Format email "${rawEmail}" tidak valid.` });
+      continue;
+    }
+
+    const nisnKey = rawNisn.toLowerCase();
+    const numericNisnKey = canonicalDigitsKey(rawNisn);
+    const dedupeNisnKey = numericNisnKey ?? nisnKey;
+
+    if (seenNisn.has(dedupeNisnKey)) {
+      errors.push({ rowNumber, message: `NISN "${rawNisn}" duplikat di dalam file.` });
+      continue;
+    }
+
+    const emailKey = rawEmail.toLowerCase();
+    if (seenEmails.has(emailKey)) {
+      errors.push({ rowNumber, message: `Email "${rawEmail}" duplikat di dalam file.` });
+      continue;
+    }
+
+    let matchedCandidates = studentByExactNisn.get(nisnKey);
+    if ((!matchedCandidates || matchedCandidates.length === 0) && numericNisnKey) {
+      matchedCandidates = studentByNumericNisn.get(numericNisnKey);
+    }
+
+    if (!matchedCandidates || matchedCandidates.length === 0) {
+      seenNisn.add(dedupeNisnKey);
+      seenEmails.add(emailKey);
+      unmatchedRows.push({
+        rowNumber,
+        identifier: rawNisn,
+        email: rawEmail,
+        reason: 'NISN tidak ditemukan pada data siswa.',
+      });
+      continue;
+    }
+
+    if (matchedCandidates.length > 1) {
+      errors.push({
+        rowNumber,
+        message: `NISN "${rawNisn}" cocok dengan lebih dari 1 siswa di database.`,
+      });
+      continue;
+    }
+
+    const student = matchedCandidates[0];
+    const ownerOfEmail = existingEmailOwner.get(emailKey);
+    if (ownerOfEmail && ownerOfEmail !== student.id) {
+      errors.push({
+        rowNumber,
+        message: `Email "${rawEmail}" sudah digunakan oleh pengguna lain.`,
+      });
+      continue;
+    }
+
+    seenNisn.add(dedupeNisnKey);
+    seenEmails.add(emailKey);
+
+    const currentEmail = cleanCellValue(student.email);
+    if (currentEmail.toLowerCase() === emailKey) {
+      unchangedCount += 1;
+      continue;
+    }
+
+    if (currentEmail && !overwriteExisting) {
+      skippedExistingCount += 1;
+      continue;
+    }
+
+    updates.push({
+      rowNumber,
+      studentId: student.id,
+      studentName: student.name,
+      identifier: student.identifier,
+      className: student.classId ? classMap.get(student.classId) : undefined,
+      currentEmail: currentEmail || undefined,
+      newEmail: rawEmail,
+    });
+  }
+
+  if (
+    updates.length === 0 &&
+    unchangedCount === 0 &&
+    skippedExistingCount === 0 &&
+    unmatchedRows.length === 0 &&
+    errors.length === 0
+  ) {
+    errors.push({
+      rowNumber: startIndex + 1,
+      message: 'Belum ada pasangan NISN & Email yang ditemukan pada file Excel.',
+    });
+  }
+
+  return {
+    updates,
+    unchangedCount,
+    skippedExistingCount,
+    unmatchedRows,
+    errors,
+  };
+}

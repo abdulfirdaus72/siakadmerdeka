@@ -33,11 +33,14 @@ import {
   normalizeSchoolProfileInput,
   normalizeStudentBiodata,
   normalizeSubjectInput,
+  parseStudentEmailImportRows,
   parseStudentImportRows,
 } from '../utils/academicLogic';
 import {
+  downloadStudentEmailTemplate,
   downloadStudentTemplate,
   ExcelSheetData,
+  pickDefaultEmailSheet,
   pickDefaultStudentSheet,
   readStudentExcelSheets,
 } from '../utils/studentExcel';
@@ -80,6 +83,7 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
     addUser,
     updateUser,
     addUsersBatch,
+    updateStudentEmailsBatch,
     deleteUser,
     deleteUsersBatch,
     updateSchoolProfile,
@@ -116,7 +120,7 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
   // User form & bulk Excel import
   const userFormRef = useRef<HTMLFormElement | null>(null);
   const [penggunaSection, setPenggunaSection] = useState<'direktori' | 'akun'>('direktori');
-  const [userEntryMode, setUserEntryMode] = useState<'manual' | 'import'>('manual');
+  const [userEntryMode, setUserEntryMode] = useState<'manual' | 'import' | 'email_import'>('manual');
   const [userFilterRole, setUserFilterRole] = useState<'semua' | RoleId>('semua');
   const [userFilterClassId, setUserFilterClassId] = useState('');
   const [userSearchQuery, setUserSearchQuery] = useState('');
@@ -149,6 +153,16 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
   const [sheetsUrlInput, setSheetsUrlInput] = useState('');
   const [activeSheetMeta, setActiveSheetMeta] = useState<SpreadsheetMetadata | null>(null);
   const [loadingDriveSheets, setLoadingDriveSheets] = useState(false);
+
+  const emailFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [emailImportFileName, setEmailImportFileName] = useState('');
+  const [emailImportSheets, setEmailImportSheets] = useState<ExcelSheetData[]>([]);
+  const [emailImportSelectedSheetName, setEmailImportSelectedSheetName] = useState('');
+  const [emailImportRawRows, setEmailImportRawRows] = useState<unknown[][] | null>(null);
+  const [emailOverwriteExisting, setEmailOverwriteExisting] = useState(true);
+  const [isDownloadingEmailTemplate, setIsDownloadingEmailTemplate] = useState(false);
+  const [isReadingEmailExcel, setIsReadingEmailExcel] = useState(false);
+  const [isApplyingEmails, setIsApplyingEmails] = useState(false);
 
   // Weights form
   const [wAssignment, setWAssignment] = useState(weights.assignmentWeight);
@@ -383,6 +397,94 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
     setImportSelectedSheetName('');
     setImportRawRows(null);
     setErrorMsg(null);
+  };
+
+  const emailImportPreview = useMemo(() => {
+    if (!emailImportRawRows) return null;
+    return parseStudentEmailImportRows(emailImportRawRows, users, classes, {
+      overwriteExisting: emailOverwriteExisting,
+    });
+  }, [emailImportRawRows, users, classes, emailOverwriteExisting]);
+
+  const clearEmailImportState = () => {
+    setEmailImportFileName('');
+    setEmailImportSheets([]);
+    setEmailImportSelectedSheetName('');
+    setEmailImportRawRows(null);
+    setErrorMsg(null);
+  };
+
+  const handleDownloadEmailTemplate = async () => {
+    setIsDownloadingEmailTemplate(true);
+    setErrorMsg(null);
+    try {
+      await downloadStudentEmailTemplate(students, classes);
+      notify('Format Excel sumber email siswa berhasil diunduh.');
+    } catch {
+      setErrorMsg('Gagal membuat file format Excel sumber email.');
+    } finally {
+      setIsDownloadingEmailTemplate(false);
+    }
+  };
+
+  const handleEmailExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.xlsx')) {
+      setErrorMsg(
+        'Format file harus .xlsx. Jika file berupa .xls atau .csv, buka di Excel/Google Sheets lalu Simpan Sebagai (.xlsx).'
+      );
+      return;
+    }
+
+    setIsReadingEmailExcel(true);
+    setErrorMsg(null);
+    try {
+      const sheets = await readStudentExcelSheets(file);
+      if (sheets.length === 0) {
+        clearEmailImportState();
+        setErrorMsg('File Excel tidak memiliki sheet yang dapat dibaca.');
+        return;
+      }
+      const picked = pickDefaultEmailSheet(sheets) ?? sheets[0];
+      setEmailImportFileName(file.name);
+      setEmailImportSheets(sheets);
+      setEmailImportSelectedSheetName(picked.name);
+      setEmailImportRawRows(picked.rows);
+    } catch (err) {
+      clearEmailImportState();
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'File Excel sumber email tidak dapat dibaca. Pastikan formatnya .xlsx yang valid.'
+      );
+    } finally {
+      setIsReadingEmailExcel(false);
+    }
+  };
+
+  const handleConfirmEmailImport = async () => {
+    if (!emailImportPreview || emailImportPreview.updates.length === 0) return;
+    setIsApplyingEmails(true);
+    setErrorMsg(null);
+    try {
+      const count = await updateStudentEmailsBatch(
+        emailImportPreview.updates.map((u) => ({ id: u.studentId, email: u.newEmail }))
+      );
+      clearEmailImportState();
+      setUserFilterRole('siswa');
+      notify(`Berhasil memperbarui email untuk ${count} siswa berdasarkan NISN.`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan saat memperbarui email siswa di database.'
+      );
+    } finally {
+      setIsApplyingEmails(false);
+    }
   };
 
   const resetUserForm = () => {
@@ -1592,20 +1694,20 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
 
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
               <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 self-start">
-            <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
+            <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
               <button
                 type="button"
                 onClick={() => {
                   setUserEntryMode('manual');
                   setErrorMsg(null);
                 }}
-                className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`min-h-[38px] rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors ${
                   userEntryMode === 'manual'
                     ? 'bg-white text-blue-700 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Input Manual
+                Manual
               </button>
               <button
                 type="button"
@@ -1613,17 +1715,31 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                   setUserEntryMode('import');
                   setErrorMsg(null);
                 }}
-                className={`min-h-[38px] rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors ${
+                className={`min-h-[38px] rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors ${
                   userEntryMode === 'import'
                     ? 'bg-white text-blue-700 shadow-sm'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Import Excel Siswa
+                Import Siswa
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUserEntryMode('email_import');
+                  setErrorMsg(null);
+                }}
+                className={`min-h-[38px] rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                  userEntryMode === 'email_import'
+                    ? 'bg-white text-blue-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Upload Email
               </button>
             </div>
 
-            {userEntryMode === 'manual' ? (
+            {userEntryMode === 'manual' && (
               <form
                 ref={userFormRef}
                 onSubmit={(e) => {
@@ -1636,6 +1752,12 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                     }
                   } else if (!newUserName.trim() || !newUserIdentifier.trim() || !newUserEmail.trim()) {
                     setErrorMsg('Nama, NIP/NISN/NIK, dan email wajib diisi.');
+                    return;
+                  }
+
+                  const cleanEmail = newUserEmail.trim();
+                  if (isStudentRole && cleanEmail && (!cleanEmail.includes('@') || !cleanEmail.includes('.'))) {
+                    setErrorMsg('Format email siswa tidak valid.');
                     return;
                   }
 
@@ -1653,7 +1775,7 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                       roleId: newUserRole,
                       name: newUserName.trim(),
                       identifier: newUserIdentifier.trim(),
-                      email: isStudentRole ? '' : newUserEmail.trim(),
+                      email: cleanEmail,
                       nickname: cleanNickname,
                       classId:
                         newUserRole === 'siswa' || newUserRole === 'walikelas' ? newUserClassId : '',
@@ -1668,7 +1790,7 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                       roleId: newUserRole,
                       name: newUserName.trim(),
                       identifier: newUserIdentifier.trim(),
-                      email: isStudentRole ? undefined : newUserEmail.trim(),
+                      email: cleanEmail || undefined,
                       nickname: cleanNickname || undefined,
                       classId:
                         newUserRole === 'siswa' || newUserRole === 'walikelas'
@@ -1753,33 +1875,19 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                     className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 font-mono text-sm"
                   />
                 </div>
-                {newUserRole === 'siswa' ? (
-                  <div>
-                    <label htmlFor="user-nickname-input" className="block text-xs font-medium text-slate-700">
-                      Nama Panggilan
-                    </label>
-                    <input
-                      id="user-nickname-input"
-                      type="text"
-                      maxLength={80}
-                      value={newUserNickname}
-                      onChange={(e) => setNewUserNickname(e.target.value)}
-                      placeholder="Contoh: Naufal"
-                      className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
-                    />
-                  </div>
-                ) : (
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700">Email</label>
-                    <input
-                      type="email"
-                      value={newUserEmail}
-                      onChange={(e) => setNewUserEmail(e.target.value)}
-                      placeholder="nama@sekolah.sch.id"
-                      className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
-                    />
-                  </div>
-                )}
+                <div>
+                  <label htmlFor="user-email-input" className="block text-xs font-medium text-slate-700">
+                    {newUserRole === 'siswa' ? 'Email (Opsional · belajar.id)' : 'Email'}
+                  </label>
+                  <input
+                    id="user-email-input"
+                    type="email"
+                    value={newUserEmail}
+                    onChange={(e) => setNewUserEmail(e.target.value)}
+                    placeholder={newUserRole === 'siswa' ? 'nama@sma.belajar.id' : 'nama@sekolah.sch.id'}
+                    className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                  />
+                </div>
 
                 {(newUserRole === 'siswa' || newUserRole === 'walikelas') && (
                   <div>
@@ -1871,7 +1979,9 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                   )}
                 </div>
               </form>
-            ) : (
+            )}
+
+            {userEntryMode === 'import' && (
               <div className="space-y-4">
                 <div>
                   <h2 className="text-sm font-semibold text-slate-900">Import Data Siswa (Excel)</h2>
@@ -1886,7 +1996,7 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                     <div>
                       <p className="text-xs font-semibold text-slate-900">1. Download Format Excel</p>
                       <p className="text-[11px] text-slate-600">
-                        Berisi kolom utama (Nama Lengkap, NISN, Nama Panggilan, Kelas, L/P) plus 21 kolom biodata rapor (NIS, TTL, Agama, Alamat, Asal Sekolah, Data Orang Tua & Wali).
+                        Berisi kolom utama (Nama Lengkap, NISN, Email, Kelas, L/P) plus 21 kolom biodata rapor (NIS, TTL, Agama, Alamat, Asal Sekolah, Data Orang Tua & Wali).
                       </p>
                     </div>
                   </div>
@@ -2122,9 +2232,7 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                                 </span>
                               </p>
                               <p className="text-slate-500 truncate">
-                                {row.nickname
-                                  ? `Panggilan: ${row.nickname}`
-                                  : row.email || 'Tanpa nama panggilan'}
+                                {row.email || 'Tanpa email'}
                                 {row.className ? ` · ${row.className}` : ' · Tanpa kelas'}
                                 {row.gender ? ` · ${row.gender}` : ''}
                               </p>
@@ -2150,6 +2258,268 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                         {isImportingStudents
                           ? 'Menyimpan ke Database...'
                           : `Import ${importPreview.validRows.length} Siswa`}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
+
+            {userEntryMode === 'email_import' && (
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Upload Sumber Email Siswa (Excel)
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Unggah file <span className="font-mono">.xlsx</span> yang berisi kolom{' '}
+                    <span className="font-semibold">NISN</span> dan{' '}
+                    <span className="font-semibold">Email</span>. Sistem akan mencocokkan NISN lalu
+                    memperbarui email pada data siswa yang sesuai.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                    <div>
+                      <p className="text-xs font-semibold text-slate-900">
+                        1. Download Format Excel (Opsional)
+                      </p>
+                      <p className="text-[11px] text-slate-600">
+                        Berisi daftar NISN siswa saat ini agar Anda cukup menempelkan email{' '}
+                        <span className="font-mono">belajar.id</span>. File Excel lain juga bisa
+                        langsung diunggah asalkan memiliki kolom NISN &amp; Email.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDownloadEmailTemplate}
+                    disabled={isDownloadingEmailTemplate}
+                    className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-60 transition-colors"
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {isDownloadingEmailTemplate
+                        ? 'Menyiapkan File...'
+                        : 'Download Format Email Siswa (.xlsx)'}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
+                  <p className="text-xs font-semibold text-slate-900">
+                    2. Upload File Sumber Email (.xlsx)
+                  </p>
+                  <input
+                    ref={emailFileInputRef}
+                    type="file"
+                    accept=".xlsx"
+                    onChange={handleEmailExcelUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => emailFileInputRef.current?.click()}
+                    disabled={isReadingEmailExcel}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-dashed border-blue-300 bg-white px-3 py-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-60 transition-colors"
+                  >
+                    <Upload className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {isReadingEmailExcel
+                        ? 'Membaca File Excel...'
+                        : emailImportFileName
+                          ? 'Ganti File Sumber Email'
+                          : 'Pilih File Sumber Email (.xlsx)'}
+                    </span>
+                  </button>
+
+                  {emailImportFileName && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px]">
+                        <span className="font-medium text-slate-800 truncate">
+                          {emailImportFileName}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={clearEmailImportState}
+                          className="shrink-0 font-semibold text-slate-500 hover:text-red-600"
+                        >
+                          Hapus
+                        </button>
+                      </div>
+
+                      {emailImportSheets.length > 1 && (
+                        <div>
+                          <label
+                            htmlFor="email-import-sheet-select"
+                            className="block text-[11px] font-medium text-slate-700"
+                          >
+                            Pilih Sheet Sumber Email
+                          </label>
+                          <select
+                            id="email-import-sheet-select"
+                            value={emailImportSelectedSheetName}
+                            onChange={(e) => {
+                              const picked = emailImportSheets.find(
+                                (s) => s.name === e.target.value
+                              );
+                              if (picked) {
+                                setEmailImportSelectedSheetName(picked.name);
+                                setEmailImportRawRows(picked.rows);
+                              }
+                            }}
+                            className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                          >
+                            {emailImportSheets.map((s) => (
+                              <option key={s.name} value={s.name}>
+                                {s.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <label className="flex cursor-pointer items-center gap-2 pt-1 text-[11px] text-slate-700 select-none">
+                    <input
+                      type="checkbox"
+                      checked={emailOverwriteExisting}
+                      onChange={(e) => setEmailOverwriteExisting(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                    />
+                    <span>Timpa email siswa yang sudah terisi</span>
+                  </label>
+                </div>
+
+                {emailImportPreview && (
+                  <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <div className="grid grid-cols-2 gap-2 text-center">
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-2">
+                        <p className="text-base font-bold tabular-nums text-emerald-800">
+                          {emailImportPreview.updates.length}
+                        </p>
+                        <p className="text-[11px] font-medium text-emerald-700">Siap Diperbarui</p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-white px-2 py-2">
+                        <p className="text-base font-bold tabular-nums text-slate-800">
+                          {emailImportPreview.unchangedCount +
+                            emailImportPreview.skippedExistingCount}
+                        </p>
+                        <p className="text-[11px] font-medium text-slate-600">Dilewati / Sama</p>
+                      </div>
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-2">
+                        <p className="text-base font-bold tabular-nums text-amber-800">
+                          {emailImportPreview.unmatchedRows.length}
+                        </p>
+                        <p className="text-[11px] font-medium text-amber-700">NISN Tak Cocok</p>
+                      </div>
+                      <div className="rounded-lg border border-red-200 bg-red-50 px-2 py-2">
+                        <p className="text-base font-bold tabular-nums text-red-800">
+                          {emailImportPreview.errors.length}
+                        </p>
+                        <p className="text-[11px] font-medium text-red-700">Baris Bermasalah</p>
+                      </div>
+                    </div>
+
+                    {emailImportPreview.updates.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-semibold text-slate-700">
+                          Pratinjau Email yang Akan Dimasukkan
+                        </p>
+                        <div className="max-h-44 overflow-y-auto divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                          {emailImportPreview.updates.slice(0, 10).map((row) => (
+                            <div key={row.studentId} className="px-2.5 py-1.5 text-[11px]">
+                              <p className="font-semibold text-slate-900 truncate">
+                                {row.studentName}{' '}
+                                <span className="font-mono font-normal text-slate-500">
+                                  ({row.identifier})
+                                </span>
+                                {row.className ? (
+                                  <span className="font-normal text-slate-500">
+                                    {' '}
+                                    · {row.className}
+                                  </span>
+                                ) : null}
+                              </p>
+                              <p className="text-slate-600 truncate">
+                                {row.currentEmail ? (
+                                  <>
+                                    <span className="line-through text-slate-400">
+                                      {row.currentEmail}
+                                    </span>{' '}
+                                    → <span className="font-medium text-emerald-700">{row.newEmail}</span>
+                                  </>
+                                ) : (
+                                  <span className="font-medium text-emerald-700">{row.newEmail}</span>
+                                )}
+                              </p>
+                            </div>
+                          ))}
+                          {emailImportPreview.updates.length > 10 && (
+                            <p className="px-2.5 py-1.5 text-[11px] font-medium text-slate-500">
+                              ...dan {emailImportPreview.updates.length - 10} siswa lainnya.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {emailImportPreview.unmatchedRows.length > 0 && (
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-semibold text-amber-800">
+                          NISN Tidak Ditemukan di Data Siswa
+                        </p>
+                        <div className="max-h-28 overflow-y-auto divide-y divide-amber-100 rounded-lg border border-amber-200 bg-white text-[11px]">
+                          {emailImportPreview.unmatchedRows.slice(0, 8).map((item) => (
+                            <div key={`${item.rowNumber}-${item.identifier}`} className="px-2.5 py-1.5">
+                              <span className="font-mono font-semibold text-amber-900">
+                                Baris {item.rowNumber} ({item.identifier})
+                              </span>
+                              <span className="text-slate-600"> · {item.email}</span>
+                            </div>
+                          ))}
+                          {emailImportPreview.unmatchedRows.length > 8 && (
+                            <p className="px-2.5 py-1 text-amber-700">
+                              ...dan {emailImportPreview.unmatchedRows.length - 8} lainnya.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {emailImportPreview.errors.length > 0 && (
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-semibold text-red-800">Baris Bermasalah</p>
+                        <div className="max-h-28 overflow-y-auto divide-y divide-red-100 rounded-lg border border-red-200 bg-white text-[11px]">
+                          {emailImportPreview.errors.slice(0, 8).map((err, idx) => (
+                            <div key={`${err.rowNumber}-${idx}`} className="px-2.5 py-1.5 text-red-800">
+                              <span className="font-semibold">Baris {err.rowNumber}:</span>{' '}
+                              {err.message}
+                            </div>
+                          ))}
+                          {emailImportPreview.errors.length > 8 && (
+                            <p className="px-2.5 py-1 text-red-700">
+                              ...dan {emailImportPreview.errors.length - 8} lainnya.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleConfirmEmailImport}
+                      disabled={emailImportPreview.updates.length === 0 || isApplyingEmails}
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
+                    >
+                      <Mail className="h-4 w-4" aria-hidden="true" />
+                      <span>
+                        {isApplyingEmails
+                          ? 'Menyimpan Email...'
+                          : `Terapkan Email ke ${emailImportPreview.updates.length} Siswa`}
                       </span>
                     </button>
                   </div>
@@ -2359,13 +2729,7 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                               {u.roleId.toUpperCase()} ·{' '}
                               <span className="font-mono tabular-nums">{u.identifier}</span>
                               {u.studentBiodata?.nis ? ` / NIS ${u.studentBiodata.nis}` : ''}
-                              {u.roleId === 'siswa'
-                                ? u.nickname
-                                  ? ` · Panggilan: ${u.nickname}`
-                                  : ''
-                                : u.email
-                                  ? ` · ${u.email}`
-                                  : ''}
+                              {u.email ? ` · ${u.email}` : ''}
                             </p>
                             <p className="mt-0.5 text-xs text-slate-600">
                               <span className="font-medium text-blue-700">
