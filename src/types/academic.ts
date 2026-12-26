@@ -163,6 +163,8 @@ export interface LmsQuiz {
   durationMinutes: number;
   questions: QuizQuestion[];
   isPublished: boolean;
+  isOpen?: boolean; // true = siswa bisa mulai (Mulai), false/undefined = dijeda guru (Pause)
+  penaltyPerViolation?: number; // pengurangan poin per pelanggaran fokus (default 10)
   createdAt: string;
 }
 
@@ -171,9 +173,13 @@ export interface QuizAttempt {
   quizId: string;
   studentId: string;
   answers: Record<string, number>;
-  score: number;
+  score: number; // skor akhir setelah pengurangan pelanggaran
+  rawScore?: number; // skor awal sebelum pengurangan
   correctCount: number;
   totalQuestions: number;
+  violationCount?: number;
+  penaltyPoints?: number;
+  violationLog?: string[];
   submittedAt: string;
 }
 

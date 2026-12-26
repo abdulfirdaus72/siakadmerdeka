@@ -46,10 +46,11 @@ import {
 } from '../types/academic';
 import { INITIAL_WEIGHTS, ROLES } from '../data/seedData';
 import {
-  calculateQuizScore,
+  calculateQuizResult,
   isAssignmentLate,
   normalizeSchoolProfileInput,
   normalizeStudentBiodata,
+  sortLearningObjectives,
 } from '../utils/academicLogic';
 import {
   canPreviewRoles,
@@ -208,10 +209,14 @@ interface AcademicContextValue extends AcademicState {
       tpId: string;
       durationMinutes: number;
       isPublished: boolean;
+      isOpen?: boolean;
+      penaltyPerViolation?: number;
       questions: LmsQuiz['questions'];
     }
   ) => Promise<void>;
+  toggleQuizOpen: (id: string, isOpen: boolean) => Promise<void>;
   deleteQuiz: (id: string) => Promise<void>;
+  resetQuizAttempts: (attemptIds: string[]) => Promise<number>;
   gradeSubmission: (submissionId: string, score: number, feedback: string) => void;
   // Siswa LMS actions
   submitAssignment: (
@@ -223,7 +228,8 @@ interface AcademicContextValue extends AcademicState {
   submitQuizAttempt: (
     quizId: string,
     studentId: string,
-    answers: Record<string, number>
+    answers: Record<string, number>,
+    violationInfo?: { violationCount: number; violationLog: string[] }
   ) => QuizAttempt;
   // Presensi actions (auto-notifies parents for S/I/A)
   saveAttendanceBatch: (
@@ -685,6 +691,9 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
                 ? (raw.questions as LmsQuiz['questions'])
                 : [],
               isPublished: Boolean(raw.isPublished),
+              isOpen: raw.isOpen === true,
+              penaltyPerViolation:
+                typeof raw.penaltyPerViolation === 'number' ? raw.penaltyPerViolation : 10,
               createdAt: String(raw.quizCreatedAt ?? new Date().toISOString()),
             };
           });
@@ -871,7 +880,7 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         code: String(d.code ?? ''),
         description: String(d.description ?? ''),
       }),
-      (tps) => setState((prev) => ({ ...prev, tps }))
+      (tps) => setState((prev) => ({ ...prev, tps: sortLearningObjectives(tps) }))
     );
 
     if (isStaffRole) {
@@ -923,6 +932,9 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
             ? (d.questions as LmsQuiz['questions'])
             : [],
           isPublished: Boolean(d.isPublished),
+          isOpen: d.isOpen === true,
+          penaltyPerViolation:
+            typeof d.penaltyPerViolation === 'number' ? d.penaltyPerViolation : 10,
           createdAt: String(d.quizCreatedAt ?? new Date().toISOString()),
         }),
         (quizzes) => setState((prev) => ({ ...prev, quizzes }))
@@ -953,8 +965,14 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         studentId: String(d.studentId ?? ''),
         answers: (d.answers as Record<string, number>) ?? {},
         score: Number(d.score ?? 0),
+        rawScore: typeof d.rawScore === 'number' ? d.rawScore : undefined,
         correctCount: Number(d.correctCount ?? 0),
         totalQuestions: Number(d.totalQuestions ?? 1),
+        violationCount: typeof d.violationCount === 'number' ? d.violationCount : 0,
+        penaltyPoints: typeof d.penaltyPoints === 'number' ? d.penaltyPoints : 0,
+        violationLog: Array.isArray(d.violationLog)
+          ? (d.violationLog as unknown[]).map((x) => String(x)).slice(0, 20)
+          : undefined,
         submittedAt: String(d.submittedAt ?? ''),
       }),
       (quizAttempts) => setState((prev) => ({ ...prev, quizAttempts }))
@@ -2203,6 +2221,8 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           durationMinutes: Math.max(1, Math.min(180, quiz.durationMinutes)),
           questions: quiz.questions.slice(0, 100),
           isPublished: Boolean(quiz.isPublished),
+          isOpen: Boolean(quiz.isOpen),
+          penaltyPerViolation: Math.max(0, Math.min(50, Math.round(quiz.penaltyPerViolation ?? 10))),
           quizCreatedAt: new Date().toISOString(),
           ownerUid,
           createdAt: serverTimestamp(),
@@ -2221,6 +2241,8 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       tpId: string;
       durationMinutes: number;
       isPublished: boolean;
+      isOpen?: boolean;
+      penaltyPerViolation?: number;
       questions: LmsQuiz['questions'];
     }
   ): Promise<void> => {
@@ -2236,14 +2258,24 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       throw new Error('Kuis harus memiliki minimal 1 butir soal.');
     }
     try {
-      await updateDoc(doc(db, 'lms_quizzes', cleanId), {
+      const updatePayload: Record<string, unknown> = {
         title: cleanTitle,
         tpId: clampText(patch.tpId, 128),
         durationMinutes: Math.max(1, Math.min(180, Math.round(patch.durationMinutes || 15))),
         isPublished: Boolean(patch.isPublished),
         questions: patch.questions.slice(0, 100),
         updatedAt: serverTimestamp(),
-      });
+      };
+      if (patch.isOpen !== undefined) {
+        updatePayload.isOpen = Boolean(patch.isOpen);
+      }
+      if (patch.penaltyPerViolation !== undefined) {
+        updatePayload.penaltyPerViolation = Math.max(
+          0,
+          Math.min(50, Math.round(patch.penaltyPerViolation))
+        );
+      }
+      await updateDoc(doc(db, 'lms_quizzes', cleanId), updatePayload);
     } catch (err) {
       console.error('Firestore Update Quiz Error:', {
         operationType: OperationType.UPDATE,
@@ -2251,6 +2283,58 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         error: err instanceof Error ? err.message : String(err),
       });
       throw new Error(formatLmsItemError(err, 'kuis', 'memperbarui'));
+    }
+  };
+
+  const toggleQuizOpen = async (id: string, isOpen: boolean): Promise<void> => {
+    if (!authUser || !authUser.emailVerified) {
+      throw new Error('Silakan masuk dengan akun Google terverifikasi terlebih dahulu.');
+    }
+    const cleanId = clampText(id, 128);
+    if (!cleanId) return;
+    try {
+      const payload: Record<string, unknown> = {
+        isOpen: Boolean(isOpen),
+        updatedAt: serverTimestamp(),
+      };
+      if (isOpen) {
+        payload.isPublished = true;
+      }
+      await updateDoc(doc(db, 'lms_quizzes', cleanId), payload);
+    } catch (err) {
+      console.error('Firestore Toggle Quiz Open Error:', {
+        operationType: OperationType.UPDATE,
+        path: `lms_quizzes/${cleanId}`,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw new Error(formatLmsItemError(err, 'kuis', isOpen ? 'membuka' : 'menjeda'));
+    }
+  };
+
+  const resetQuizAttempts = async (attemptIds: string[]): Promise<number> => {
+    if (!authUser || !authUser.emailVerified) {
+      throw new Error('Silakan masuk dengan akun Google terverifikasi terlebih dahulu.');
+    }
+    const cleanIds = Array.from(
+      new Set(attemptIds.map((id) => id.trim()).filter((id) => id.length > 0 && id.length <= 128))
+    );
+    if (cleanIds.length === 0) return 0;
+    try {
+      for (let i = 0; i < cleanIds.length; i += 200) {
+        const batch = writeBatch(db);
+        cleanIds.slice(i, i + 200).forEach((attId) => {
+          batch.delete(doc(db, 'quiz_attempts', attId));
+        });
+        await batch.commit();
+      }
+      return cleanIds.length;
+    } catch (err) {
+      console.error('Firestore Reset Quiz Attempts Error:', {
+        operationType: OperationType.DELETE,
+        path: 'quiz_attempts',
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw new Error('Gagal mereset hasil kuis siswa. Pastikan Anda memiliki akses Guru atau Admin.');
     }
   };
 
@@ -2339,13 +2423,27 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const submitQuizAttempt = (
     quizId: string,
     studentId: string,
-    answers: Record<string, number>
+    answers: Record<string, number>,
+    violationInfo?: { violationCount: number; violationLog: string[] }
   ): QuizAttempt => {
     const ownerUid = requireOwnerUid();
     const quiz = state.quizzes.find((q) => q.id === quizId);
-    const { score, correctCount, totalQuestions } = quiz
-      ? calculateQuizScore(quiz.questions, answers)
-      : { score: 0, correctCount: 0, totalQuestions: 1 };
+    const penaltyRate = quiz?.penaltyPerViolation ?? 10;
+    const rawViolations = Math.max(0, Math.min(100, Math.floor(violationInfo?.violationCount ?? 0)));
+    const safeLog = Array.isArray(violationInfo?.violationLog)
+      ? violationInfo.violationLog.map((item) => clampText(String(item), 160)).slice(0, 20)
+      : [];
+
+    const result = quiz
+      ? calculateQuizResult(quiz.questions, answers, rawViolations, penaltyRate)
+      : {
+          score: 0,
+          rawScore: 0,
+          correctCount: 0,
+          totalQuestions: 1,
+          violationCount: rawViolations,
+          penaltyPoints: 0,
+        };
 
     const id = makeDocId('qa');
     const submittedAt = new Date().toISOString();
@@ -2354,27 +2452,38 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       quizId,
       studentId,
       answers,
-      score,
-      correctCount,
-      totalQuestions: Math.max(1, totalQuestions),
+      score: result.score,
+      rawScore: result.rawScore,
+      correctCount: result.correctCount,
+      totalQuestions: Math.max(1, result.totalQuestions),
+      violationCount: result.violationCount,
+      penaltyPoints: result.penaltyPoints,
+      violationLog: safeLog.length > 0 ? safeLog : undefined,
       submittedAt,
     };
 
     void (async () => {
       try {
-        await setDoc(doc(db, 'quiz_attempts', id), {
+        const docData: Record<string, unknown> = {
           id,
           quizId: clampText(quizId, 128),
           studentId: clampText(studentId, 128),
           answers,
-          score,
-          correctCount,
-          totalQuestions: Math.max(1, totalQuestions),
+          score: result.score,
+          rawScore: result.rawScore,
+          correctCount: result.correctCount,
+          totalQuestions: Math.max(1, result.totalQuestions),
+          violationCount: result.violationCount,
+          penaltyPoints: result.penaltyPoints,
           submittedAt,
           ownerUid,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        });
+        };
+        if (safeLog.length > 0) {
+          docData.violationLog = safeLog;
+        }
+        await setDoc(doc(db, 'quiz_attempts', id), docData);
       } catch (err) {
         reportError(err, OperationType.CREATE, `quiz_attempts/${id}`);
       }
@@ -2751,7 +2860,9 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         deleteAssignment,
         addQuiz,
         updateQuiz,
+        toggleQuizOpen,
         deleteQuiz,
+        resetQuizAttempts,
         gradeSubmission,
         submitAssignment,
         submitQuizAttempt,

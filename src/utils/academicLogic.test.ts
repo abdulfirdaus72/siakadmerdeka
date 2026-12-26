@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   calculateAttendanceStats,
+  calculateQuizResult,
   calculateQuizScore,
   calculateWeightedFinalScore,
   computeSubjectGrade,
@@ -16,6 +17,7 @@ import {
   normalizeTPInput,
   parseStudentEmailImportRows,
   parseStudentImportRows,
+  sortLearningObjectives,
 } from './academicLogic';
 import {
   AcademicUser,
@@ -604,4 +606,53 @@ test('parseStudentEmailImportRows matches NISN including leading-zero fallback a
   assert.equal(resNoOverwrite.updates[0].studentId, 's-1');
   assert.equal(resNoOverwrite.skippedExistingCount, 1);
 });
+
+test('sortLearningObjectives sorts TP codes naturally and alphabetically without mutating input', () => {
+  const input = [
+    { id: '4', subjectId: 's1', code: 'TP.10', description: 'Sepuluh' },
+    { id: '2', subjectId: 's1', code: 'TP.2', description: 'Dua' },
+    { id: '5', subjectId: 's1', code: 'TP.B', description: 'B' },
+    { id: '1', subjectId: 's1', code: 'TP.1', description: 'Satu' },
+    { id: '3', subjectId: 's1', code: 'TP.A', description: 'A' },
+  ];
+  const sorted = sortLearningObjectives(input);
+  assert.deepEqual(
+    sorted.map((t) => t.code),
+    ['TP.1', 'TP.2', 'TP.10', 'TP.A', 'TP.B']
+  );
+  // original array remains untouched
+  assert.equal(input[0].code, 'TP.10');
+});
+
+test('calculateQuizResult deducts violation penalties safely and clamps final score at zero', () => {
+  const questions = [
+    { id: 'q1', question: '1+1?', options: ['1', '2', '3'], correctIndex: 1 },
+    { id: 'q2', question: '2+2?', options: ['3', '4', '5'], correctIndex: 1 },
+    { id: 'q3', question: '3+3?', options: ['5', '6', '7'], correctIndex: 1 },
+    { id: 'q4', question: '4+4?', options: ['7', '8', '9'], correctIndex: 1 },
+  ];
+  const answers = { q1: 1, q2: 1, q3: 1, q4: 0 }; // 75%
+
+  const clean = calculateQuizResult(questions, answers, 0, 10);
+  assert.equal(clean.rawScore, 75);
+  assert.equal(clean.penaltyPoints, 0);
+  assert.equal(clean.score, 75);
+
+  const penalized = calculateQuizResult(questions, answers, 2, 10);
+  assert.equal(penalized.rawScore, 75);
+  assert.equal(penalized.violationCount, 2);
+  assert.equal(penalized.penaltyPoints, 20);
+  assert.equal(penalized.score, 55);
+
+  const floored = calculateQuizResult(questions, answers, 10, 15);
+  assert.equal(floored.rawScore, 75);
+  assert.equal(floored.penaltyPoints, 75);
+  assert.equal(floored.score, 0);
+
+  const noPenalty = calculateQuizResult(questions, answers, 5, 0);
+  assert.equal(noPenalty.penaltyPoints, 0);
+  assert.equal(noPenalty.score, 75);
+});
+
+
 

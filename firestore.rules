@@ -297,7 +297,7 @@ service cloud.firestore {
 
     function isValidLmsQuiz(data) {
       return data.keys().hasAll(['id', 'subjectId', 'classId', 'tpId', 'title', 'durationMinutes', 'questions', 'isPublished', 'quizCreatedAt', 'ownerUid', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'subjectId', 'classId', 'tpId', 'title', 'durationMinutes', 'questions', 'isPublished', 'quizCreatedAt', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'subjectId', 'classId', 'tpId', 'title', 'durationMinutes', 'questions', 'isPublished', 'isOpen', 'penaltyPerViolation', 'quizCreatedAt', 'ownerUid', 'createdAt', 'updatedAt']) &&
         isValidId(data.id) &&
         isValidId(data.subjectId) &&
         isValidId(data.classId) &&
@@ -306,19 +306,25 @@ service cloud.firestore {
         data.durationMinutes is number && data.durationMinutes >= 1 && data.durationMinutes <= 180 &&
         data.questions is list && data.questions.size() >= 1 && data.questions.size() <= 100 && data.questions[0] is map &&
         data.isPublished is bool &&
+        (!('isOpen' in data) || data.isOpen is bool) &&
+        (!('penaltyPerViolation' in data) || (data.penaltyPerViolation is number && data.penaltyPerViolation >= 0 && data.penaltyPerViolation <= 50)) &&
         data.quizCreatedAt is string && data.quizCreatedAt.size() <= 64;
     }
 
     function isValidQuizAttempt(data) {
       return data.keys().hasAll(['id', 'quizId', 'studentId', 'answers', 'score', 'correctCount', 'totalQuestions', 'submittedAt', 'ownerUid', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'quizId', 'studentId', 'answers', 'score', 'correctCount', 'totalQuestions', 'submittedAt', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'quizId', 'studentId', 'answers', 'score', 'rawScore', 'correctCount', 'totalQuestions', 'violationCount', 'penaltyPoints', 'violationLog', 'submittedAt', 'ownerUid', 'createdAt', 'updatedAt']) &&
         isValidId(data.id) &&
         isValidId(data.quizId) &&
         isValidId(data.studentId) &&
         data.answers is map && data.answers.size() <= 100 &&
         data.score is number && data.score >= 0 && data.score <= 100 &&
+        (!('rawScore' in data) || (data.rawScore is number && data.rawScore >= 0 && data.rawScore <= 100)) &&
         data.correctCount is number && data.correctCount >= 0 && data.correctCount <= 100 &&
         data.totalQuestions is number && data.totalQuestions >= 1 && data.totalQuestions <= 100 &&
+        (!('violationCount' in data) || (data.violationCount is number && data.violationCount >= 0 && data.violationCount <= 100)) &&
+        (!('penaltyPoints' in data) || (data.penaltyPoints is number && data.penaltyPoints >= 0 && data.penaltyPoints <= 100)) &&
+        (!('violationLog' in data) || (data.violationLog is list && data.violationLog.size() <= 20)) &&
         data.submittedAt is string && data.submittedAt.size() <= 64;
     }
 
@@ -553,7 +559,7 @@ service cloud.firestore {
       allow list: if isVerifiedEmail() && (isSchoolMember() || resource.data.ownerUid == request.auth.uid);
       allow create: if isTeacherOrHomeroom() && isValidId(quizId) && isValidLmsQuiz(incoming()) && incoming().id == quizId && isValidOwnerCreate(incoming()) && hasValidTimestampsCreate(incoming());
       allow update: if isTeacherOrHomeroom() && isValidId(quizId) && isValidLmsQuiz(incoming()) && hasImmutableOwner(incoming(), existing()) && hasValidTimestampsUpdate(incoming(), existing()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'tpId', 'durationMinutes', 'questions', 'isPublished', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'tpId', 'durationMinutes', 'questions', 'isPublished', 'isOpen', 'penaltyPerViolation', 'updatedAt']);
       allow delete: if isTeacherOrHomeroom() && isValidId(quizId);
     }
 
@@ -574,7 +580,7 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/lms_quizzes/$(incoming().quizId)) &&
         (isTeacherOrHomeroom() || (isStudentAccount() && linkedUserId() != '' && incoming().studentId == linkedUserId()));
       allow update: if isTeacherOrHomeroom() && isValidId(attemptId) && isValidQuizAttempt(incoming()) && hasImmutableOwner(incoming(), existing()) && hasValidTimestampsUpdate(incoming(), existing()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['answers', 'score', 'correctCount', 'totalQuestions', 'submittedAt', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['answers', 'score', 'rawScore', 'correctCount', 'totalQuestions', 'violationCount', 'penaltyPoints', 'violationLog', 'submittedAt', 'updatedAt']);
       allow delete: if isTeacherOrHomeroom() && isValidId(attemptId);
     }
 

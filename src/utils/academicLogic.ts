@@ -43,6 +43,34 @@ export function calculateQuizScore(
   };
 }
 
+export interface QuizPenaltyEvaluation extends QuizEvaluation {
+  rawScore: number;
+  violationCount: number;
+  penaltyPoints: number;
+}
+
+export function calculateQuizResult(
+  questions: QuizQuestion[],
+  answers: Record<string, number>,
+  violationCount = 0,
+  penaltyPerViolation = 10
+): QuizPenaltyEvaluation {
+  const base = calculateQuizScore(questions, answers);
+  const safeViolations = Math.max(0, Math.min(100, Math.floor(Number.isFinite(violationCount) ? violationCount : 0)));
+  const safePenaltyRate = Math.max(0, Math.min(50, Math.floor(Number.isFinite(penaltyPerViolation) ? penaltyPerViolation : 10)));
+  const penaltyPoints = Math.min(base.score, safeViolations * safePenaltyRate);
+  const finalScore = Math.max(0, base.score - penaltyPoints);
+
+  return {
+    score: finalScore,
+    rawScore: base.score,
+    correctCount: base.correctCount,
+    totalQuestions: base.totalQuestions,
+    violationCount: safeViolations,
+    penaltyPoints,
+  };
+}
+
 export function isAssignmentLate(deadlineIso: string, submittedAtIso: string): boolean {
   const deadlineTime = new Date(deadlineIso).getTime();
   const submittedTime = new Date(submittedAtIso).getTime();
@@ -1312,3 +1340,18 @@ export function parseStudentEmailImportRows(
     errors,
   };
 }
+
+export function sortLearningObjectives(tps: LearningObjectiveTP[]): LearningObjectiveTP[] {
+  return [...tps].sort((a, b) => {
+    const codeCompare = a.code.trim().localeCompare(b.code.trim(), 'id', {
+      numeric: true,
+      sensitivity: 'base',
+    });
+    if (codeCompare !== 0) return codeCompare;
+    return a.description.trim().localeCompare(b.description.trim(), 'id', {
+      numeric: true,
+      sensitivity: 'base',
+    });
+  });
+}
+

@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   Calendar,
   Check,
@@ -9,8 +10,11 @@ import {
   FolderOpen,
   GraduationCap,
   Mail,
+  Pause,
   Pencil,
+  Play,
   Plus,
+  RotateCcw,
   Send,
   Sparkles,
   Target,
@@ -25,7 +29,11 @@ import {
   LmsMaterial,
   LmsQuiz,
 } from '../types/academic';
-import { computeSubjectGrade, normalizeTPInput } from '../utils/academicLogic';
+import {
+  computeSubjectGrade,
+  normalizeTPInput,
+  sortLearningObjectives,
+} from '../utils/academicLogic';
 import { isSafeHttpsUrl } from '../utils/workspaceExport';
 import {
   buildAssignmentCalendarEvent,
@@ -72,7 +80,9 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
     deleteAssignment,
     addQuiz,
     updateQuiz,
+    toggleQuizOpen,
     deleteQuiz,
+    resetQuizAttempts,
     gradeSubmission,
     saveAttendanceBatch,
     deleteAttendancesBatch,
@@ -126,11 +136,17 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
   const [quizDuration, setQuizDuration] = useState(15);
   const [quizTpId, setQuizTpId] = useState('');
   const [quizPublished, setQuizPublished] = useState(true);
+  const [quizPenalty, setQuizPenalty] = useState(10);
   const [quizQuestionText, setQuizQuestionText] = useState('');
   const [quizOptA, setQuizOptA] = useState('');
   const [quizOptB, setQuizOptB] = useState('');
   const [quizOptC, setQuizOptC] = useState('');
   const [quizCorrectIdx, setQuizCorrectIdx] = useState(0);
+  const [expandedQuizAttemptsId, setExpandedQuizAttemptsId] = useState<string | null>(null);
+  const [confirmResetAttemptId, setConfirmResetAttemptId] = useState<string | null>(null);
+  const [confirmResetAllQuizId, setConfirmResetAllQuizId] = useState<string | null>(null);
+  const [togglingQuizId, setTogglingQuizId] = useState<string | null>(null);
+  const [resettingAttempt, setResettingAttempt] = useState(false);
 
   // Grading modal/inline
   const [gradingId, setGradingId] = useState<string | null>(null);
@@ -166,7 +182,9 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
   const [isDeletingAtt, setIsDeletingAtt] = useState(false);
 
   const currentSubject = subjects.find((s) => s.id === selectedSubjectId) ?? subjects[0];
-  const subjectTps = tps.filter((t) => t.subjectId === currentSubject?.id);
+  const subjectTps = sortLearningObjectives(
+    tps.filter((t) => t.subjectId === currentSubject?.id)
+  );
   const classStudents = users.filter((u) => u.roleId === 'siswa' && u.classId === selectedClassId);
 
   // Sync default subject/class selection when master data is added or activeUser changes
@@ -685,6 +703,7 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
       setQuizDuration(15);
       setQuizTpId(subjectTps[0]?.id ?? '');
       setQuizPublished(true);
+      setQuizPenalty(10);
       setQuizQuestionText('');
       setQuizOptA('');
       setQuizOptB('');
@@ -700,6 +719,7 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
       setQuizDuration(qz.durationMinutes || 15);
       setQuizTpId(qz.tpId || subjectTps[0]?.id || '');
       setQuizPublished(qz.isPublished);
+      setQuizPenalty(typeof qz.penaltyPerViolation === 'number' ? qz.penaltyPerViolation : 10);
       setQuizQuestionText(firstQ?.question ?? '');
       setQuizOptA(firstQ?.options?.[0] ?? '');
       setQuizOptB(firstQ?.options?.[1] ?? '');
@@ -717,6 +737,7 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
         return;
       }
       const nextDuration = Math.max(1, Math.min(180, Math.round(quizDuration || 15)));
+      const nextPenalty = Math.max(0, Math.min(50, Math.round(Number.isFinite(quizPenalty) ? quizPenalty : 10)));
       const existingQuiz = editingQuizId ? quizzes.find((q) => q.id === editingQuizId) : undefined;
       const firstQuestion = {
         id: existingQuiz?.questions[0]?.id ?? `qq-${Date.now()}`,
@@ -738,6 +759,7 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
             tpId: quizTpId || subjectTps[0]?.id || '',
             durationMinutes: nextDuration,
             isPublished: quizPublished,
+            penaltyPerViolation: nextPenalty,
             questions: nextQuestions,
           });
           resetQuizForm();
@@ -751,11 +773,13 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
             title: quizTitle.trim(),
             durationMinutes: nextDuration,
             isPublished: quizPublished,
+            isOpen: false,
+            penaltyPerViolation: nextPenalty,
             questions: nextQuestions,
           });
           resetQuizForm();
           setShowNewForm(false);
-          showToast('Kuis online baru berhasil dibuat dan siap dikerjakan siswa.');
+          showToast('Kuis online berhasil dibuat (status Dijeda). Klik "Mulai" saat siswa siap mengerjakan.');
         }
       } catch (err) {
         setFormError(err instanceof Error ? err.message : 'Gagal menyimpan kuis.');
@@ -1036,8 +1060,8 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <div className="sm:col-span-2">
                 <label className="block text-xs font-medium text-slate-700">Judul Materi</label>
                 <input
                   type="text"
@@ -1049,35 +1073,50 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                 />
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-700">Tipe & TP Terkait</label>
-                <div className="mt-1 grid grid-cols-2 gap-2">
-                  <select
-                    value={matType}
-                    onChange={(e) => setMatType(e.target.value as typeof matType)}
-                    className="h-11 rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
-                  >
-                    <option value="Teks">Teks</option>
-                    <option value="Dokumen PDF">Dokumen PDF</option>
-                    <option value="Video">Video</option>
-                    <option value="Tautan">Tautan</option>
-                  </select>
-                  <select
-                    value={matTpId}
-                    onChange={(e) => setMatTpId(e.target.value)}
-                    className="h-11 rounded-xl border border-slate-200 bg-white px-2.5 text-xs"
-                  >
-                    {subjectTps.length === 0 ? (
-                      <option value="">Umum (Tanpa TP)</option>
-                    ) : (
-                      subjectTps.map((tp) => (
-                        <option key={tp.id} value={tp.id}>
-                          {tp.code}
-                        </option>
-                      ))
-                    )}
-                  </select>
-                </div>
+                <label className="block text-xs font-medium text-slate-700">Tipe Materi</label>
+                <select
+                  value={matType}
+                  onChange={(e) => setMatType(e.target.value as typeof matType)}
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                >
+                  <option value="Teks">Teks</option>
+                  <option value="Dokumen PDF">Dokumen PDF</option>
+                  <option value="Video">Video</option>
+                  <option value="Tautan">Tautan</option>
+                </select>
               </div>
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700">
+                Tujuan Pembelajaran (TP)
+              </label>
+              <select
+                value={matTpId}
+                onChange={(e) => setMatTpId(e.target.value)}
+                className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+              >
+                {subjectTps.length === 0 ? (
+                  <option value="">Umum (Tanpa TP)</option>
+                ) : (
+                  subjectTps.map((tp) => (
+                    <option key={tp.id} value={tp.id}>
+                      {tp.code} — {tp.description}
+                    </option>
+                  ))
+                )}
+              </select>
+              {(() => {
+                const selectedMatTp = subjectTps.find((t) => t.id === matTpId);
+                if (!selectedMatTp) return null;
+                return (
+                  <p className="mt-1.5 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs leading-relaxed text-slate-700">
+                    <span className="font-mono font-semibold text-blue-700">
+                      {selectedMatTp.code}
+                    </span>{' '}
+                    — {selectedMatTp.description}
+                  </p>
+                );
+              })()}
             </div>
             {(matType === 'Tautan' || matType === 'Video') && (
               <div>
@@ -1340,7 +1379,7 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                 />
               </div>
             </div>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
               <div className="sm:col-span-2">
                 <label className="block text-xs font-medium text-slate-700">TP Terkait</label>
                 <select
@@ -1369,6 +1408,20 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                   <option value="published">Terbit (Aktif)</option>
                   <option value="draft">Draf (Disembunyikan)</option>
                 </select>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-slate-700">
+                  Penalti / Pelanggaran
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  max={50}
+                  value={quizPenalty}
+                  onChange={(e) => setQuizPenalty(Number(e.target.value))}
+                  aria-label="Pengurangan poin per pelanggaran"
+                  className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 font-mono text-sm"
+                />
               </div>
             </div>
             <div>
@@ -1973,9 +2026,15 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                       <div className="min-w-0">
                         <p className="text-xs text-slate-500">
                           {tp?.code ?? 'TP'} · {qz.questions.length} butir soal · Durasi {qz.durationMinutes} menit ·{' '}
-                          <span className={qz.isPublished ? 'text-emerald-700 font-medium' : 'text-amber-700 font-medium'}>
+                          <span className={qz.isPublished ? 'text-slate-700 font-medium' : 'text-slate-500 font-medium'}>
                             {qz.isPublished ? 'Terbit' : 'Draf'}
                           </span>
+                          {' · '}
+                          <span className={qz.isOpen ? 'text-emerald-700 font-semibold' : 'text-amber-700 font-semibold'}>
+                            {qz.isOpen ? 'Dibuka (Siswa Bisa Mulai)' : 'Dijeda Guru'}
+                          </span>
+                          {' · '}
+                          <span>Penalti -{qz.penaltyPerViolation ?? 10} poin/pelanggaran</span>
                         </p>
                         <h3 className="mt-1 text-base font-semibold text-slate-900">{qz.title}</h3>
                         <p className="mt-2 text-xs text-slate-600">
@@ -1993,6 +2052,50 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                         </p>
                       </div>
                       <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={togglingQuizId === qz.id}
+                          onClick={() => {
+                            const nextOpen = !qz.isOpen;
+                            void (async () => {
+                              setTogglingQuizId(qz.id);
+                              setFormError(null);
+                              try {
+                                await toggleQuizOpen(qz.id, nextOpen);
+                                showToast(
+                                  nextOpen
+                                    ? `Kuis "${qz.title}" dibuka — siswa sekarang dapat mulai mengerjakan.`
+                                    : `Kuis "${qz.title}" dijeda — siswa sementara tidak dapat memulai atau melanjutkan.`
+                                );
+                              } catch (err) {
+                                setFormError(
+                                  err instanceof Error
+                                    ? err.message
+                                    : 'Gagal mengubah status kuis.'
+                                );
+                              } finally {
+                                setTogglingQuizId(null);
+                              }
+                            })();
+                          }}
+                          className={`inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-xl px-3.5 py-1.5 text-xs font-semibold transition-colors disabled:opacity-60 ${
+                            qz.isOpen
+                              ? 'bg-amber-500 text-white hover:bg-amber-600'
+                              : 'bg-emerald-600 text-white hover:bg-emerald-700'
+                          }`}
+                        >
+                          {qz.isOpen ? (
+                            <>
+                              <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{togglingQuizId === qz.id ? '...' : 'Pause'}</span>
+                            </>
+                          ) : (
+                            <>
+                              <Play className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>{togglingQuizId === qz.id ? '...' : 'Mulai'}</span>
+                            </>
+                          )}
+                        </button>
                         <button
                           type="button"
                           onClick={() => {
@@ -2033,6 +2136,184 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                         </button>
                       </div>
                     </div>
+
+                    {attempts.length > 0 && (
+                      <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+                        <div className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setExpandedQuizAttemptsId((prev) => (prev === qz.id ? null : qz.id))
+                            }
+                            className="text-xs font-semibold text-blue-700 hover:underline"
+                          >
+                            {expandedQuizAttemptsId === qz.id
+                              ? 'Sembunyikan Hasil & Pelanggaran'
+                              : `Lihat Hasil & Reset Nilai (${attempts.length})`}
+                          </button>
+                          {expandedQuizAttemptsId === qz.id && attempts.length > 1 && (
+                            confirmResetAllQuizId === qz.id ? (
+                              <div className="flex items-center gap-1.5">
+                                <span className="text-[11px] font-medium text-red-800">
+                                  Reset semua {attempts.length} hasil?
+                                </span>
+                                <button
+                                  type="button"
+                                  disabled={resettingAttempt}
+                                  onClick={() => {
+                                    void (async () => {
+                                      setResettingAttempt(true);
+                                      setFormError(null);
+                                      try {
+                                        const count = await resetQuizAttempts(attempts.map((a) => a.id));
+                                        setConfirmResetAllQuizId(null);
+                                        setConfirmResetAttemptId(null);
+                                        showToast(
+                                          `Berhasil mereset ${count} hasil kuis. Siswa dapat mengerjakan kembali saat kuis dibuka.`
+                                        );
+                                      } catch (err) {
+                                        setFormError(
+                                          err instanceof Error ? err.message : 'Gagal mereset hasil kuis.'
+                                        );
+                                      } finally {
+                                        setResettingAttempt(false);
+                                      }
+                                    })();
+                                  }}
+                                  className="inline-flex min-h-[28px] items-center rounded-lg bg-red-600 px-2.5 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                >
+                                  Ya, Reset Semua
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={resettingAttempt}
+                                  onClick={() => setConfirmResetAllQuizId(null)}
+                                  className="inline-flex min-h-[28px] items-center rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700"
+                                >
+                                  Batal
+                                </button>
+                              </div>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => setConfirmResetAllQuizId(qz.id)}
+                                className="inline-flex min-h-[28px] items-center gap-1 rounded-lg border border-red-200 bg-white px-2.5 text-[11px] font-semibold text-red-700 hover:bg-red-50"
+                              >
+                                <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                <span>Reset Semua</span>
+                              </button>
+                            )
+                          )}
+                        </div>
+
+                        {expandedQuizAttemptsId === qz.id && (
+                          <div className="divide-y divide-slate-200 border-t border-slate-200 bg-white">
+                            {attempts.map((att) => {
+                              const stu = users.find((u) => u.id === att.studentId);
+                              const violations = att.violationCount ?? 0;
+                              const penalty = att.penaltyPoints ?? 0;
+                              const isConfirmingReset = confirmResetAttemptId === att.id;
+                              return (
+                                <div key={att.id} className="px-3.5 py-2.5 space-y-1.5">
+                                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                                    <div className="min-w-0 text-xs">
+                                      <p className="font-semibold text-slate-900 truncate">
+                                        {stu?.name ?? att.studentId}{' '}
+                                        {stu?.identifier ? (
+                                          <span className="font-mono font-normal text-slate-500">
+                                            ({stu.identifier})
+                                          </span>
+                                        ) : null}
+                                      </p>
+                                      <p className="text-[11px] text-slate-600">
+                                        Skor Akhir:{' '}
+                                        <span className="font-mono font-bold text-slate-900">
+                                          {att.score}
+                                        </span>{' '}
+                                        ({att.correctCount}/{att.totalQuestions} benar)
+                                        {violations > 0 && (
+                                          <>
+                                            {' · '}
+                                            <span className="font-medium text-red-700 inline-flex items-center gap-0.5">
+                                              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                                              {violations} pelanggaran
+                                              {penalty > 0
+                                                ? ` (-${penalty} poin dari ${att.rawScore ?? att.score + penalty})`
+                                                : ''}
+                                            </span>
+                                          </>
+                                        )}
+                                      </p>
+                                    </div>
+                                    <div className="flex items-center gap-1.5 shrink-0">
+                                      {isConfirmingReset ? (
+                                        <>
+                                          <button
+                                            type="button"
+                                            disabled={resettingAttempt}
+                                            onClick={() => {
+                                              void (async () => {
+                                                setResettingAttempt(true);
+                                                setFormError(null);
+                                                try {
+                                                  await resetQuizAttempts([att.id]);
+                                                  setConfirmResetAttemptId(null);
+                                                  showToast(
+                                                    `Nilai kuis ${stu?.name ?? 'siswa'} direset. Siswa dapat mengerjakan ulang.`
+                                                  );
+                                                } catch (err) {
+                                                  setFormError(
+                                                    err instanceof Error
+                                                      ? err.message
+                                                      : 'Gagal mereset nilai kuis.'
+                                                  );
+                                                } finally {
+                                                  setResettingAttempt(false);
+                                                }
+                                              })();
+                                            }}
+                                            className="inline-flex min-h-[30px] items-center rounded-lg bg-red-600 px-2.5 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                          >
+                                            {resettingAttempt ? '...' : 'Ya, Reset'}
+                                          </button>
+                                          <button
+                                            type="button"
+                                            disabled={resettingAttempt}
+                                            onClick={() => setConfirmResetAttemptId(null)}
+                                            className="inline-flex min-h-[30px] items-center rounded-lg border border-slate-200 bg-white px-2 text-[11px] font-medium text-slate-700"
+                                          >
+                                            Batal
+                                          </button>
+                                        </>
+                                      ) : (
+                                        <button
+                                          type="button"
+                                          onClick={() => setConfirmResetAttemptId(att.id)}
+                                          className="inline-flex min-h-[30px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-700 hover:border-amber-300 hover:bg-amber-50 hover:text-amber-800 transition-colors"
+                                        >
+                                          <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                                          <span>Reset Nilai</span>
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                  {att.violationLog && att.violationLog.length > 0 && (
+                                    <div className="rounded-lg bg-red-50/70 px-2.5 py-1.5 text-[11px] text-red-900">
+                                      <p className="font-semibold">Riwayat Pelanggaran:</p>
+                                      <ul className="mt-0.5 list-disc pl-4 space-y-0.5">
+                                        {att.violationLog.map((entry, idx) => (
+                                          <li key={idx}>{entry}</li>
+                                        ))}
+                                      </ul>
+                                    </div>
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
                     {pendingCal?.itemKey === `qz-${qz.id}` && (
                       <div className="flex flex-col gap-2 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between">

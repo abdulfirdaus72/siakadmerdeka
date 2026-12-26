@@ -1,5 +1,16 @@
-import React, { useEffect, useState } from 'react';
-import { BookOpen, CheckCircle2, Clock, FileText, PlayCircle, Send } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  BookOpen,
+  CheckCircle2,
+  Clock,
+  FileText,
+  Lock,
+  PauseCircle,
+  PlayCircle,
+  Send,
+  ShieldAlert,
+} from 'lucide-react';
 import { useAcademic } from '../context/AcademicContext';
 import { LmsQuiz } from '../types/academic';
 import { calculateAttendanceStats } from '../utils/academicLogic';
@@ -30,7 +41,7 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
   const mySubjects = subjects.filter((s) => !studentClass || s.classIds.includes(studentClass.id));
   const myMaterials = materials.filter((m) => m.classId === activeUser.classId);
   const myAssignments = assignments.filter((a) => a.classId === activeUser.classId);
-  const myQuizzes = quizzes.filter((q) => q.classId === activeUser.classId);
+  const myQuizzes = quizzes.filter((q) => q.classId === activeUser.classId && q.isPublished);
   const myAttendances = attendances.filter((a) => a.studentId === activeUser.id);
   const attStats = calculateAttendanceStats(myAttendances);
 
@@ -48,14 +59,43 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
   const [activeQuiz, setActiveQuiz] = useState<LmsQuiz | null>(null);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
   const [secondsLeft, setSecondsLeft] = useState(0);
+  const [violationCount, setViolationCount] = useState(0);
+  const [violationLog, setViolationLog] = useState<string[]>([]);
+  const [violationAlert, setViolationAlert] = useState<string | null>(null);
+  const lastViolationAtRef = useRef(0);
+  const quizAnswersRef = useRef<Record<string, number>>({});
+  const violationCountRef = useRef(0);
+  const violationLogRef = useRef<string[]>([]);
 
   useEffect(() => {
-    if (!activeQuiz) return;
+    quizAnswersRef.current = quizAnswers;
+  }, [quizAnswers]);
+
+  useEffect(() => {
+    violationCountRef.current = violationCount;
+    violationLogRef.current = violationLog;
+  }, [violationCount, violationLog]);
+
+  // Live reference to active quiz so teacher Pause freezes student session in real time
+  const liveActiveQuiz = activeQuiz
+    ? quizzes.find((q) => q.id === activeQuiz.id) ?? activeQuiz
+    : null;
+  const isActiveQuizPaused = Boolean(liveActiveQuiz && !liveActiveQuiz.isOpen);
+
+  useEffect(() => {
+    if (!activeQuiz || isActiveQuizPaused) return;
     if (secondsLeft <= 0) {
-      const attempt = submitQuizAttempt(activeQuiz.id, activeUser.id, quizAnswers);
+      const attempt = submitQuizAttempt(activeQuiz.id, activeUser.id, quizAnswersRef.current, {
+        violationCount: violationCountRef.current,
+        violationLog: violationLogRef.current,
+      });
       setActiveQuiz(null);
       setToast(
-        `Waktu habis! Kuis otomatis dinilai: Skor ${attempt.score} (${attempt.correctCount}/${attempt.totalQuestions} benar).`
+        `Waktu habis! Kuis otomatis dinilai: Skor ${attempt.score} (${attempt.correctCount}/${attempt.totalQuestions} benar${
+          (attempt.penaltyPoints ?? 0) > 0
+            ? `, dikurangi ${attempt.penaltyPoints} poin karena ${attempt.violationCount} pelanggaran`
+            : ''
+        }).`
       );
       return;
     }
@@ -63,22 +103,107 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
       setSecondsLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => clearInterval(timer);
-  }, [activeQuiz, secondsLeft]);
+  }, [activeQuiz, secondsLeft, isActiveQuizPaused]);
+
+  // Anti-cheat focus monitoring (tab switch / minimize / window blur)
+  useEffect(() => {
+    if (!activeQuiz || isActiveQuizPaused) return;
+
+    const penaltyRate = liveActiveQuiz?.penaltyPerViolation ?? 10;
+    const recordViolation = (reason: string) => {
+      const now = Date.now();
+      if (now - lastViolationAtRef.current < 1500) return;
+      lastViolationAtRef.current = now;
+
+      const timeStr = new Date().toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      });
+      const entry = `${timeStr} — ${reason}`;
+      setViolationCount((prev) => {
+        const nextCount = prev + 1;
+        violationCountRef.current = nextCount;
+        setViolationAlert(
+          `Pelanggaran #${nextCount} tercatat (${reason}). Nilai akhir akan dikurangi ${
+            penaltyRate > 0 ? `${nextCount * penaltyRate} poin` : 'sesuai kebijakan guru'
+          }.`
+        );
+        return nextCount;
+      });
+      setViolationLog((prev) => {
+        const nextLog = [...prev, entry].slice(-20);
+        violationLogRef.current = nextLog;
+        return nextLog;
+      });
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.hidden) {
+        recordViolation('Berpindah tab atau meminimalkan browser');
+      }
+    };
+
+    const handleWindowBlur = () => {
+      recordViolation('Keluar dari jendela kuis');
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    window.addEventListener('blur', handleWindowBlur);
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+      window.removeEventListener('blur', handleWindowBlur);
+    };
+  }, [activeQuiz, isActiveQuizPaused, liveActiveQuiz?.penaltyPerViolation]);
 
   const startQuiz = (quiz: LmsQuiz) => {
+    const alreadyDone = quizAttempts.some(
+      (qa) => qa.quizId === quiz.id && qa.studentId === activeUser.id
+    );
+    if (alreadyDone) {
+      setErrorMsg('Kuis ini hanya dapat dikerjakan 1 kali. Hubungi guru jika perlu reset nilai.');
+      return;
+    }
+    if (!quiz.isOpen) {
+      setErrorMsg('Kuis belum dibuka atau sedang dijeda oleh guru.');
+      return;
+    }
+    setErrorMsg(null);
     setQuizAnswers({});
+    quizAnswersRef.current = {};
+    setViolationCount(0);
+    setViolationLog([]);
+    violationCountRef.current = 0;
+    violationLogRef.current = [];
+    setViolationAlert(null);
+    lastViolationAtRef.current = Date.now();
     setSecondsLeft(quiz.durationMinutes * 60);
     setActiveQuiz(quiz);
   };
 
   const finishQuiz = () => {
-    if (!activeQuiz) return;
-    const attempt = submitQuizAttempt(activeQuiz.id, activeUser.id, quizAnswers);
-    setActiveQuiz(null);
-    setToast(
-      `Kuis selesai & tersinkron ke e-Rapor! Skor Anda: ${attempt.score} (${attempt.correctCount}/${attempt.totalQuestions} benar).`
+    if (!activeQuiz || isActiveQuizPaused) return;
+    const alreadyDone = quizAttempts.some(
+      (qa) => qa.quizId === activeQuiz.id && qa.studentId === activeUser.id
     );
-    setTimeout(() => setToast(null), 5000);
+    if (alreadyDone) {
+      setActiveQuiz(null);
+      return;
+    }
+    const attempt = submitQuizAttempt(activeQuiz.id, activeUser.id, quizAnswersRef.current, {
+      violationCount: violationCountRef.current,
+      violationLog: violationLogRef.current,
+    });
+    setActiveQuiz(null);
+    setViolationAlert(null);
+    setToast(
+      `Kuis selesai! Skor akhir: ${attempt.score} (${attempt.correctCount}/${attempt.totalQuestions} benar${
+        (attempt.penaltyPoints ?? 0) > 0
+          ? `, skor awal ${attempt.rawScore} dikurangi ${attempt.penaltyPoints} poin dari ${attempt.violationCount} pelanggaran`
+          : ''
+      }).`
+    );
+    setTimeout(() => setToast(null), 6000);
   };
 
   const formatTimer = (totalSec: number) => {
@@ -227,31 +352,66 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
     // If currently taking an interactive quiz, show the quiz runner view
     if (activeQuiz) {
       const answeredCount = Object.keys(quizAnswers).length;
+      const penaltyRate = liveActiveQuiz?.penaltyPerViolation ?? 10;
       return (
-        <div className="space-y-5">
+        <div
+          className="space-y-5 select-none"
+          onCopy={(e) => {
+            e.preventDefault();
+            setViolationAlert('Menyalin soal kuis dinonaktifkan. Tetap fokus pada halaman kuis.');
+          }}
+          onCut={(e) => e.preventDefault()}
+        >
           <div className="flex flex-col gap-3 rounded-2xl border border-blue-200 bg-blue-50/70 p-4 sm:flex-row sm:items-center sm:justify-between">
             <div>
-              <p className="text-xs font-medium text-blue-800">Ujian / Kuis Online Berlangsung</p>
+              <p className="text-xs font-medium text-blue-800">
+                Mode Fokus Kuis · Penalti -{penaltyRate} poin/pelanggaran
+              </p>
               <h1 className="text-lg font-bold text-slate-900">{activeQuiz.title}</h1>
             </div>
-            <div className="flex items-center gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {violationCount > 0 && (
+                <div className="flex items-center gap-1.5 rounded-xl bg-red-50 px-3 py-2 border border-red-200 text-xs font-bold text-red-700">
+                  <AlertTriangle className="h-4 w-4" aria-hidden="true" />
+                  <span>{violationCount} Pelanggaran</span>
+                </div>
+              )}
               <div className="flex items-center gap-1.5 rounded-xl bg-white px-3.5 py-2 border border-blue-200">
                 <Clock className="h-4 w-4 text-blue-700" aria-hidden="true" />
                 <span className="font-mono text-sm font-bold tabular-nums text-slate-900">
                   {formatTimer(secondsLeft)}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveQuiz(null)}
-                className="min-h-[40px] rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-              >
-                Batal
-              </button>
             </div>
           </div>
 
-          <div className="space-y-4">
+          <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-950">
+            <ShieldAlert className="mt-0.5 h-4 w-4 shrink-0 text-amber-700" aria-hidden="true" />
+            <span>
+              Kuis hanya dapat dikerjakan <strong>1 kali</strong>. Jangan berpindah tab, meminimalkan
+              browser, atau keluar dari jendela ini—setiap pelanggaran tercatat otomatis dan mengurangi
+              nilai akhir sebesar <strong>{penaltyRate} poin</strong>.
+            </span>
+          </div>
+
+          {violationAlert && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-semibold text-red-900">
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-red-700" aria-hidden="true" />
+              <span>{violationAlert}</span>
+            </div>
+          )}
+
+          {isActiveQuizPaused && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-300 bg-amber-100 px-4 py-3 text-xs font-semibold text-amber-950">
+              <PauseCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-800" aria-hidden="true" />
+              <span>
+                Kuis sedang dijeda oleh Guru. Waktu berhenti sementara dan jawaban Anda aman—tunggu
+                hingga guru menekan tombol <strong>Mulai</strong> untuk melanjutkan.
+              </span>
+            </div>
+          )}
+
+          <div className={`space-y-4 ${isActiveQuizPaused ? 'pointer-events-none opacity-50' : ''}`}>
             {activeQuiz.questions.map((q, qIdx) => (
               <div key={q.id} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
                 <p className="text-sm font-semibold text-slate-900">
@@ -264,6 +424,7 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                       <button
                         key={optIdx}
                         type="button"
+                        disabled={isActiveQuizPaused}
                         onClick={() =>
                           setQuizAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
                         }
@@ -301,8 +462,9 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
             </span>
             <button
               type="button"
+              disabled={isActiveQuizPaused}
               onClick={finishQuiz}
-              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
               <span>Kirim & Nilai Otomatis</span>
@@ -562,6 +724,8 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
               const attempt = quizAttempts.find(
                 (qa) => qa.quizId === qz.id && qa.studentId === activeUser.id
               );
+              const isQuizOpen = Boolean(qz.isOpen);
+              const penaltyRate = qz.penaltyPerViolation ?? 10;
 
               return (
                 <div
@@ -571,29 +735,60 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                   <div>
                     <p className="text-xs text-slate-500">
                       {subj?.name} · {qz.questions.length} soal · Durasi {qz.durationMinutes} menit
+                      {penaltyRate > 0 ? ` · Penalti -${penaltyRate} poin/pelanggaran` : ''}
                     </p>
                     <h2 className="mt-1 text-base font-semibold text-slate-900">{qz.title}</h2>
-                    {attempt && (
-                      <p className="mt-1 text-xs font-medium text-emerald-700">
-                        Selesai dikerjakan · Skor:{' '}
-                        <span className="font-mono font-bold">{attempt.score}</span> (
-                        {attempt.correctCount}/{attempt.totalQuestions} benar)
+                    {attempt ? (
+                      <div className="mt-1 space-y-0.5 text-xs">
+                        <p className="font-medium text-emerald-700">
+                          Selesai dikerjakan · Skor Akhir:{' '}
+                          <span className="font-mono font-bold">{attempt.score}</span> (
+                          {attempt.correctCount}/{attempt.totalQuestions} benar)
+                        </p>
+                        {(attempt.violationCount ?? 0) > 0 && (
+                          <p className="font-medium text-red-700">
+                            {attempt.violationCount} pelanggaran tercatat
+                            {(attempt.penaltyPoints ?? 0) > 0
+                              ? ` (Skor awal ${attempt.rawScore ?? attempt.score + (attempt.penaltyPoints ?? 0)} dikurangi ${attempt.penaltyPoints} poin)`
+                              : ''}
+                          </p>
+                        )}
+                      </div>
+                    ) : !isQuizOpen ? (
+                      <p className="mt-1 text-xs font-medium text-amber-700">
+                        Sedang dijeda / belum dibuka oleh Guru.
+                      </p>
+                    ) : (
+                      <p className="mt-1 text-xs font-medium text-blue-700">
+                        Hanya 1x pengerjaan · Jangan berpindah tab saat mengerjakan.
                       </p>
                     )}
                   </div>
 
-                  <button
-                    type="button"
-                    onClick={() => startQuiz(qz)}
-                    className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold whitespace-nowrap shrink-0 ${
-                      attempt
-                        ? 'border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                        : 'bg-emerald-600 text-white hover:bg-emerald-700'
-                    }`}
-                  >
-                    <PlayCircle className="h-4 w-4" aria-hidden="true" />
-                    <span>{attempt ? 'Kerjakan Ulang' : 'Mulai Kuis'}</span>
-                  </button>
+                  {attempt ? (
+                    <span className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-600 whitespace-nowrap shrink-0">
+                      <Lock className="h-4 w-4" aria-hidden="true" />
+                      <span>Sudah Dikerjakan</span>
+                    </span>
+                  ) : !isQuizOpen ? (
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800 whitespace-nowrap shrink-0 cursor-not-allowed opacity-90"
+                    >
+                      <PauseCircle className="h-4 w-4" aria-hidden="true" />
+                      <span>Menunggu Guru</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => startQuiz(qz)}
+                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 whitespace-nowrap shrink-0"
+                    >
+                      <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                      <span>Mulai Kuis</span>
+                    </button>
+                  )}
                 </div>
               );
             })
