@@ -1,0 +1,6 @@
+{
+  "name": "SIAKAD Merdeka",
+  "description": "Sistem Informasi Akademik Terpadu (LMS, Presensi, dan e-Rapor) tingkat SMA/SMK/MA berbasis Kurikulum Merdeka.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

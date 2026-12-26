@@ -1,0 +1,1024 @@
+import {
+  AcademicUser,
+  AttendanceRecord,
+  GradeWeightConfig,
+  LearningObjectiveTP,
+  LmsAssignment,
+  LmsQuiz,
+  LmsSubmission,
+  QuizAttempt,
+  QuizQuestion,
+  SchoolClass,
+  SchoolProfile,
+  StudentBiodata,
+  StudentGradeRecord,
+} from '../types/academic';
+
+export interface QuizEvaluation {
+  score: number;
+  correctCount: number;
+  totalQuestions: number;
+}
+
+export function calculateQuizScore(
+  questions: QuizQuestion[],
+  answers: Record<string, number>
+): QuizEvaluation {
+  if (questions.length === 0) {
+    return { score: 0, correctCount: 0, totalQuestions: 0 };
+  }
+
+  let correctCount = 0;
+  for (const q of questions) {
+    if (answers[q.id] === q.correctIndex) {
+      correctCount += 1;
+    }
+  }
+
+  const score = Math.round((correctCount / questions.length) * 100);
+  return {
+    score,
+    correctCount,
+    totalQuestions: questions.length,
+  };
+}
+
+export function isAssignmentLate(deadlineIso: string, submittedAtIso: string): boolean {
+  const deadlineTime = new Date(deadlineIso).getTime();
+  const submittedTime = new Date(submittedAtIso).getTime();
+  if (Number.isNaN(deadlineTime) || Number.isNaN(submittedTime)) {
+    return false;
+  }
+  return submittedTime > deadlineTime;
+}
+
+export interface TpScoreSummary {
+  tpId: string;
+  code: string;
+  description: string;
+  assignmentAvg: number | null;
+  quizAvg: number | null;
+  effectiveScore: number;
+}
+
+export interface ComputedSubjectGrade {
+  tpSummaries: TpScoreSummary[];
+  formativeAvg: number;
+  quizAvg: number;
+  sasScore: number;
+  finalScore: number;
+  predicate: 'A' | 'B' | 'C' | 'D';
+  autoDescription: string;
+}
+
+export function computeTpAverages(
+  tpList: LearningObjectiveTP[],
+  assignments: LmsAssignment[],
+  submissions: LmsSubmission[],
+  quizzes: LmsQuiz[],
+  quizAttempts: QuizAttempt[],
+  studentId: string,
+  manualTpOverrides: Record<string, number> = {}
+): TpScoreSummary[] {
+  return tpList.map((tp) => {
+    const tpAssignments = assignments.filter((a) => a.tpId === tp.id);
+    const assignmentScores: number[] = [];
+    for (const a of tpAssignments) {
+      const sub = submissions.find(
+        (s) => s.assignmentId === a.id && s.studentId === studentId && typeof s.score === 'number'
+      );
+      if (sub && typeof sub.score === 'number') {
+        assignmentScores.push(sub.score);
+      }
+    }
+
+    const tpQuizzes = quizzes.filter((q) => q.tpId === tp.id);
+    const quizScores: number[] = [];
+    for (const q of tpQuizzes) {
+      const attempt = quizAttempts.find((qa) => qa.quizId === q.id && qa.studentId === studentId);
+      if (attempt) {
+        quizScores.push(attempt.score);
+      }
+    }
+
+    const assignmentAvg =
+      assignmentScores.length > 0
+        ? Math.round(assignmentScores.reduce((acc, v) => acc + v, 0) / assignmentScores.length)
+        : null;
+
+    const quizAvg =
+      quizScores.length > 0
+        ? Math.round(quizScores.reduce((acc, v) => acc + v, 0) / quizScores.length)
+        : null;
+
+    const override = manualTpOverrides[tp.id];
+    let effectiveScore = 0;
+
+    if (typeof override === 'number' && !Number.isNaN(override)) {
+      effectiveScore = Math.max(0, Math.min(100, Math.round(override)));
+    } else if (assignmentAvg !== null && quizAvg !== null) {
+      effectiveScore = Math.round((assignmentAvg + quizAvg) / 2);
+    } else if (assignmentAvg !== null) {
+      effectiveScore = assignmentAvg;
+    } else if (quizAvg !== null) {
+      effectiveScore = quizAvg;
+    }
+
+    return {
+      tpId: tp.id,
+      code: tp.code,
+      description: tp.description,
+      assignmentAvg,
+      quizAvg,
+      effectiveScore,
+    };
+  });
+}
+
+export function calculateWeightedFinalScore(
+  formativeAvg: number,
+  quizAvg: number,
+  sasScore: number,
+  weights: GradeWeightConfig
+): number {
+  const totalWeight = weights.assignmentWeight + weights.quizWeight + weights.examWeight;
+  if (totalWeight <= 0) {
+    return 0;
+  }
+  const weighted =
+    (formativeAvg * weights.assignmentWeight +
+      quizAvg * weights.quizWeight +
+      sasScore * weights.examWeight) /
+    totalWeight;
+  return Math.round(weighted);
+}
+
+export function getGradePredicate(score: number): 'A' | 'B' | 'C' | 'D' {
+  if (score >= 90) return 'A';
+  if (score >= 80) return 'B';
+  if (score >= 70) return 'C';
+  return 'D';
+}
+
+export function generateCompetencyDescription(
+  studentName: string,
+  subjectName: string,
+  tpSummaries: TpScoreSummary[]
+): string {
+  const scoredTps = tpSummaries.filter((tp) => tp.effectiveScore > 0);
+  if (scoredTps.length === 0) {
+    return `${studentName} belum memiliki nilai Tujuan Pembelajaran yang tercatat pada mata pelajaran ${subjectName}.`;
+  }
+
+  const sorted = [...scoredTps].sort((a, b) => b.effectiveScore - a.effectiveScore);
+  const highest = sorted[0];
+  const lowest = sorted[sorted.length - 1];
+
+  const firstName = studentName.split(' ')[0];
+
+  if (sorted.length === 1 || highest.tpId === lowest.tpId) {
+    return `Menunjukkan penguasaan yang ${highest.effectiveScore >= 85 ? 'sangat baik' : 'baik'} dalam ${highest.description.toLowerCase()} pada mata pelajaran ${subjectName}.`;
+  }
+
+  const highPhrase =
+    highest.effectiveScore >= 88
+      ? `Menunjukkan penguasaan sangat baik dalam ${highest.description.toLowerCase()}`
+      : `Menunjukkan penguasaan baik dalam ${highest.description.toLowerCase()}`;
+
+  const lowPhrase =
+    lowest.effectiveScore < 75
+      ? `, namun ${firstName} masih perlu pendampingan dalam ${lowest.description.toLowerCase()}.`
+      : `, serta cukup baik dalam ${lowest.description.toLowerCase()}.`;
+
+  return `${highPhrase}${lowPhrase}`;
+}
+
+export function computeSubjectGrade(
+  studentName: string,
+  subjectName: string,
+  tpList: LearningObjectiveTP[],
+  assignments: LmsAssignment[],
+  submissions: LmsSubmission[],
+  quizzes: LmsQuiz[],
+  quizAttempts: QuizAttempt[],
+  gradeRecord: StudentGradeRecord | undefined,
+  weights: GradeWeightConfig,
+  studentId: string
+): ComputedSubjectGrade {
+  const tpSummaries = computeTpAverages(
+    tpList,
+    assignments,
+    submissions,
+    quizzes,
+    quizAttempts,
+    studentId,
+    gradeRecord?.manualTpOverrides ?? {}
+  );
+
+  const assignmentValues = tpSummaries
+    .map((t) => t.assignmentAvg)
+    .filter((v): v is number => v !== null);
+  const quizValues = tpSummaries
+    .map((t) => t.quizAvg)
+    .filter((v): v is number => v !== null);
+
+  const fallbackTpValues = tpSummaries
+    .map((t) => t.effectiveScore)
+    .filter((v) => v > 0);
+
+  const fallbackMean =
+    fallbackTpValues.length > 0
+      ? Math.round(fallbackTpValues.reduce((a, b) => a + b, 0) / fallbackTpValues.length)
+      : 0;
+
+  const formativeAvg =
+    assignmentValues.length > 0
+      ? Math.round(assignmentValues.reduce((a, b) => a + b, 0) / assignmentValues.length)
+      : fallbackMean;
+
+  const quizAvg =
+    quizValues.length > 0
+      ? Math.round(quizValues.reduce((a, b) => a + b, 0) / quizValues.length)
+      : fallbackMean;
+
+  const sasScore = gradeRecord?.sasScore ?? fallbackMean;
+  const finalScore = calculateWeightedFinalScore(formativeAvg, quizAvg, sasScore, weights);
+  const autoDescription = generateCompetencyDescription(studentName, subjectName, tpSummaries);
+
+  return {
+    tpSummaries,
+    formativeAvg,
+    quizAvg,
+    sasScore,
+    finalScore,
+    predicate: getGradePredicate(finalScore),
+    autoDescription,
+  };
+}
+
+export interface AttendanceStats {
+  H: number;
+  S: number;
+  I: number;
+  A: number;
+  total: number;
+  presentRate: number;
+}
+
+export function calculateAttendanceStats(
+  records: AttendanceRecord[],
+  studentId?: string
+): AttendanceStats {
+  const filtered = studentId ? records.filter((r) => r.studentId === studentId) : records;
+  const counts = { H: 0, S: 0, I: 0, A: 0 };
+  for (const r of filtered) {
+    counts[r.status] += 1;
+  }
+  const total = filtered.length;
+  const presentRate = total > 0 ? Math.round((counts.H / total) * 100) : 100;
+  return {
+    ...counts,
+    total,
+    presentRate,
+  };
+}
+
+export interface ClassInputDraft {
+  name: string;
+  gradeLevel: number;
+  program: 'Tanpa Program' | 'STEM';
+  homeroomTeacherId: string;
+  academicYearId: string;
+}
+
+export interface NormalizedClassInput {
+  name: string;
+  gradeLevel: 10 | 11 | 12;
+  program: 'Tanpa Program' | 'STEM';
+  homeroomTeacherId: string;
+  academicYearId: string;
+}
+
+export type ValidationResult<T> =
+  | { ok: true; data: T }
+  | { ok: false; error: string };
+
+export function normalizeClassInput(
+  draft: ClassInputDraft
+): ValidationResult<NormalizedClassInput> {
+  const cleanName = draft.name.trim().slice(0, 40);
+  if (!cleanName) {
+    return {
+      ok: false,
+      error: 'Nama kelas wajib diisi (contoh: X-1 atau XI-STEM-1).',
+    };
+  }
+
+  const gradeLevel: 10 | 11 | 12 =
+    draft.gradeLevel === 10 || draft.gradeLevel === 11 || draft.gradeLevel === 12
+      ? draft.gradeLevel
+      : 11;
+
+  const program: 'Tanpa Program' | 'STEM' =
+    draft.program === 'Tanpa Program' || draft.program === 'STEM'
+      ? draft.program
+      : gradeLevel === 10
+        ? 'Tanpa Program'
+        : 'STEM';
+
+  return {
+    ok: true,
+    data: {
+      name: cleanName,
+      gradeLevel,
+      program,
+      homeroomTeacherId: draft.homeroomTeacherId.trim().slice(0, 128),
+      academicYearId: draft.academicYearId.trim().slice(0, 128),
+    },
+  };
+}
+
+export interface SubjectInputDraft {
+  code: string;
+  name: string;
+  teacherId: string;
+  hoursPerWeek: number;
+  kktp: number;
+  classIds: string[];
+}
+
+export interface NormalizedSubjectInput {
+  code: string;
+  name: string;
+  teacherId: string;
+  hoursPerWeek: number;
+  kktp: number;
+  classIds: string[];
+}
+
+export function normalizeSubjectInput(
+  draft: SubjectInputDraft
+): ValidationResult<NormalizedSubjectInput> {
+  const cleanCode = draft.code.trim().toUpperCase().slice(0, 24);
+  const cleanName = draft.name.trim().slice(0, 120);
+
+  if (!cleanCode || !cleanName) {
+    return {
+      ok: false,
+      error: 'Kode dan nama mata pelajaran wajib diisi.',
+    };
+  }
+
+  const rawHours = Number.isFinite(draft.hoursPerWeek) ? Math.round(draft.hoursPerWeek) : 4;
+  const hoursPerWeek = Math.max(1, Math.min(20, rawHours));
+
+  const rawKktp = Number.isFinite(draft.kktp) ? Math.round(draft.kktp) : 75;
+  const kktp = Math.max(50, Math.min(100, rawKktp));
+
+  const classIds = Array.from(
+    new Set(draft.classIds.map((id) => id.trim()).filter((id) => id.length > 0))
+  ).slice(0, 50);
+
+  return {
+    ok: true,
+    data: {
+      code: cleanCode,
+      name: cleanName,
+      teacherId: draft.teacherId.trim().slice(0, 128),
+      hoursPerWeek,
+      kktp,
+      classIds,
+    },
+  };
+}
+
+export interface TPInputDraft {
+  subjectId: string;
+  code: string;
+  description: string;
+}
+
+export function normalizeTPInput(draft: TPInputDraft): ValidationResult<TPInputDraft> {
+  const subjectId = String(draft.subjectId ?? '').trim().slice(0, 128);
+  if (!subjectId) {
+    return { ok: false, error: 'Pilih mata pelajaran terlebih dahulu.' };
+  }
+
+  const code = String(draft.code ?? '').replace(/\s+/g, ' ').trim();
+  if (!code) {
+    return { ok: false, error: 'Kode TP wajib diisi (contoh: TP.1).' };
+  }
+  if (code.length > 24) {
+    return { ok: false, error: 'Kode TP maksimal 24 karakter.' };
+  }
+
+  const description = String(draft.description ?? '').replace(/\s+/g, ' ').trim();
+  if (!description) {
+    return { ok: false, error: 'Deskripsi Tujuan Pembelajaran wajib diisi.' };
+  }
+  if (description.length > 400) {
+    return { ok: false, error: 'Deskripsi TP maksimal 400 karakter.' };
+  }
+
+  return {
+    ok: true,
+    data: {
+      subjectId,
+      code,
+      description,
+    },
+  };
+}
+
+export interface ParsedStudentImportRow {
+  rowNumber: number;
+  name: string;
+  identifier: string;
+  nickname?: string;
+  email?: string;
+  classId?: string;
+  className?: string;
+  gender?: 'L' | 'P';
+  studentBiodata?: StudentBiodata;
+}
+
+export interface StudentImportError {
+  rowNumber: number;
+  message: string;
+}
+
+export interface StudentImportParseResult {
+  validRows: ParsedStudentImportRow[];
+  errors: StudentImportError[];
+}
+
+export function normalizeStudentBiodata(
+  draft?: Partial<StudentBiodata>
+): StudentBiodata | undefined {
+  if (!draft) return undefined;
+  const clampOpt = (val: unknown, maxLen: number): string | undefined => {
+    const cleaned = String(val ?? '').trim().slice(0, maxLen);
+    return cleaned.length > 0 ? cleaned : undefined;
+  };
+
+  const normalized: StudentBiodata = {
+    nis: clampOpt(draft.nis, 40),
+    birthPlace: clampOpt(draft.birthPlace, 80),
+    birthDate: clampOpt(draft.birthDate, 40),
+    religion: clampOpt(draft.religion, 40),
+    familyStatus: clampOpt(draft.familyStatus, 40),
+    childOrder: clampOpt(draft.childOrder, 10),
+    address: clampOpt(draft.address, 300),
+    phone: clampOpt(draft.phone, 30),
+    previousSchool: clampOpt(draft.previousSchool, 120),
+    acceptedGrade: clampOpt(draft.acceptedGrade, 20),
+    acceptedDate: clampOpt(draft.acceptedDate, 40),
+    fatherName: clampOpt(draft.fatherName, 120),
+    motherName: clampOpt(draft.motherName, 120),
+    parentAddress: clampOpt(draft.parentAddress, 300),
+    parentPhone: clampOpt(draft.parentPhone, 30),
+    fatherOccupation: clampOpt(draft.fatherOccupation, 80),
+    motherOccupation: clampOpt(draft.motherOccupation, 80),
+    guardianName: clampOpt(draft.guardianName, 120),
+    guardianAddress: clampOpt(draft.guardianAddress, 300),
+    guardianPhone: clampOpt(draft.guardianPhone, 30),
+    guardianOccupation: clampOpt(draft.guardianOccupation, 80),
+  };
+
+  const compact: StudentBiodata = {};
+  (Object.keys(normalized) as (keyof StudentBiodata)[]).forEach((key) => {
+    const val = normalized[key];
+    if (val !== undefined) {
+      compact[key] = val;
+    }
+  });
+
+  return Object.keys(compact).length > 0 ? compact : undefined;
+}
+
+export function normalizeSchoolProfileInput(
+  draft: Partial<SchoolProfile>
+): ValidationResult<SchoolProfile> {
+  const schoolName = String(draft.schoolName ?? '').trim().slice(0, 150);
+  if (!schoolName) {
+    return {
+      ok: false,
+      error: 'Nama sekolah wajib diisi (contoh: SMAN 1 CILILIN).',
+    };
+  }
+
+  const educationLevel: SchoolProfile['educationLevel'] =
+    draft.educationLevel === 'SMK' || draft.educationLevel === 'MA'
+      ? draft.educationLevel
+      : 'SMA';
+
+  return {
+    ok: true,
+    data: {
+      schoolName,
+      educationLevel,
+      npsn: String(draft.npsn ?? '').trim().slice(0, 30),
+      nisNssNds: String(draft.nisNssNds ?? '').trim().slice(0, 50),
+      address: String(draft.address ?? '').trim().slice(0, 250),
+      village: String(draft.village ?? '').trim().slice(0, 100),
+      district: String(draft.district ?? '').trim().slice(0, 100),
+      city: String(draft.city ?? '').trim().slice(0, 100),
+      province: String(draft.province ?? '').trim().slice(0, 100),
+      website: String(draft.website ?? '').trim().slice(0, 200),
+      email: String(draft.email ?? '').trim().slice(0, 200),
+      principalName: String(draft.principalName ?? '').trim().slice(0, 120),
+      principalNip: String(draft.principalNip ?? '').trim().slice(0, 64),
+    },
+  };
+}
+
+const ID_MONTHS = [
+  'Januari',
+  'Februari',
+  'Maret',
+  'April',
+  'Mei',
+  'Juni',
+  'Juli',
+  'Agustus',
+  'September',
+  'Oktober',
+  'November',
+  'Desember',
+];
+
+export function formatIndonesianDate(value?: string): string {
+  const raw = (value ?? '').trim();
+  if (!raw) return '';
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (isoMatch) {
+    const year = isoMatch[1];
+    const monthIdx = Number(isoMatch[2]) - 1;
+    const day = isoMatch[3];
+    if (monthIdx >= 0 && monthIdx < 12) {
+      return `${day} ${ID_MONTHS[monthIdx]} ${year}`;
+    }
+  }
+  return raw;
+}
+
+const INVISIBLE_CHARS_RE = /[\u200B-\u200D\uFEFF]/g;
+
+function cleanCellValue(val: unknown): string {
+  if (val === null || val === undefined) return '';
+  if (val instanceof Date && !Number.isNaN(val.getTime())) {
+    return val.toISOString().slice(0, 10);
+  }
+  if (typeof val === 'number') {
+    if (!Number.isFinite(val)) return '';
+    return Number.isInteger(val)
+      ? val.toLocaleString('en-US', { useGrouping: false })
+      : String(val);
+  }
+  return String(val)
+    .replace(INVISIBLE_CHARS_RE, '')
+    .replace(/\u00A0/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function normalizeHeaderCell(cell: unknown): string {
+  return cleanCellValue(cell)
+    .toLowerCase()
+    .replace(/[*():/]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+export function buildClassLookupKeys(raw: string): string[] {
+  const cleaned = cleanCellValue(raw)
+    .toLowerCase()
+    .replace(/^(kelas|kls\.?)\s+/i, '')
+    .trim();
+  if (!cleaned) return [];
+
+  const spaced = cleaned
+    .replace(/[-_./]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  const compact = spaced.replace(/[^a-z0-9]/g, '');
+
+  const keys = new Set<string>([cleaned, spaced, compact]);
+
+  // Normalize leading Roman <-> Arabic grade levels (XII <-> 12, XI <-> 11, X <-> 10)
+  // Order longest prefix first so XI/XII are never misread as X.
+  const swapLeadingGrade = (value: string): string[] => {
+    const swapped: string[] = [];
+    const romanMatch = /^(xii|xi|x)(?=$|\s|\d|[a-z]*\d)/.exec(value);
+    if (romanMatch) {
+      const rest = value.slice(romanMatch[1].length);
+      const num = romanMatch[1] === 'xii' ? '12' : romanMatch[1] === 'xi' ? '11' : '10';
+      if (romanMatch[1] === 'xii' || romanMatch[1] === 'xi' || rest === '' || !/^[a-z]/.test(rest)) {
+        swapped.push(`${num}${rest}`);
+      }
+    }
+    const arabicMatch = /^(12|11|10)(?=$|\s|\d|[a-z])/.exec(value);
+    if (arabicMatch) {
+      const rest = value.slice(arabicMatch[1].length);
+      const rom = arabicMatch[1] === '12' ? 'xii' : arabicMatch[1] === '11' ? 'xi' : 'x';
+      swapped.push(`${rom}${rest}`);
+    }
+    return swapped;
+  };
+
+  for (const variant of swapLeadingGrade(spaced)) {
+    const vSpaced = variant.replace(/\s+/g, ' ').trim();
+    const vCompact = vSpaced.replace(/[^a-z0-9]/g, '');
+    if (vSpaced) keys.add(vSpaced);
+    if (vCompact) keys.add(vCompact);
+  }
+
+  return Array.from(keys).filter(Boolean);
+}
+
+export function matchSchoolClass(
+  rawClass: string,
+  existingClasses: SchoolClass[]
+): SchoolClass | undefined {
+  const targetKeys = buildClassLookupKeys(rawClass);
+  if (targetKeys.length === 0) return undefined;
+
+  // Prefer exact trimmed lowercase match first
+  const exactLower = cleanCellValue(rawClass).toLowerCase();
+  const exact = existingClasses.find((c) => cleanCellValue(c.name).toLowerCase() === exactLower);
+  if (exact) return exact;
+
+  // Then check normalized separator-insensitive & Roman/Arabic keys
+  const classIndex = new Map<string, SchoolClass>();
+  for (const c of existingClasses) {
+    for (const key of buildClassLookupKeys(c.name)) {
+      if (!classIndex.has(key)) {
+        classIndex.set(key, c);
+      }
+    }
+  }
+
+  for (const key of targetKeys) {
+    const found = classIndex.get(key);
+    if (found) return found;
+  }
+
+  return undefined;
+}
+
+const HEADER_SCORE_KEYWORDS = [
+  'nama lengkap',
+  'nama peserta didik',
+  'nama siswa',
+  'nama',
+  'nisn',
+  'nis',
+  'nomor induk',
+  'nama panggilan',
+  'panggilan',
+  'kelas',
+  'rombel',
+  'jenis kelamin',
+  'kelamin',
+  'l p',
+  'agama',
+  'alamat',
+  'tempat lahir',
+  'tanggal lahir',
+  'nama ayah',
+  'nama ibu',
+  'email',
+];
+
+function detectHeaderRowIndex(rows: unknown[][]): { index: number; hasKnownHeader: boolean } {
+  const scanLimit = Math.min(rows.length, 15);
+  let bestIdx = 0;
+  let bestScore = 0;
+
+  for (let i = 0; i < scanLimit; i += 1) {
+    const row = rows[i];
+    if (!Array.isArray(row) || row.length === 0) continue;
+    const normalized = row.map(normalizeHeaderCell).filter(Boolean);
+    if (normalized.length === 0) continue;
+
+    let score = 0;
+    let hasNameOrNisn = false;
+    for (const cell of normalized) {
+      if (cell.includes('nama') || cell.includes('nisn') || cell.includes('nomor induk')) {
+        hasNameOrNisn = true;
+      }
+      if (HEADER_SCORE_KEYWORDS.some((kw) => cell === kw || cell.includes(kw))) {
+        score += 1;
+      }
+    }
+
+    if (hasNameOrNisn && score > bestScore) {
+      bestScore = score;
+      bestIdx = i;
+    }
+  }
+
+  return {
+    index: bestScore >= 2 ? bestIdx : 0,
+    hasKnownHeader: bestScore >= 2 || (
+      Array.isArray(rows[0]) &&
+      rows[0].map(normalizeHeaderCell).some(
+        (h) =>
+          h.includes('nama') ||
+          h.includes('nisn') ||
+          h.includes('panggilan') ||
+          h.includes('email')
+      )
+    ),
+  };
+}
+
+const PLACEHOLDER_EMAIL_VALUES = new Set([
+  '-',
+  '--',
+  'n/a',
+  'na',
+  'none',
+  'kosong',
+  'tidak ada',
+  'belum ada',
+]);
+
+function normalizeGenderValue(raw: string): 'L' | 'P' | undefined {
+  const cleaned = raw.replace(/\./g, '').trim().toUpperCase();
+  if (!cleaned) return undefined;
+  if (
+    cleaned === 'L' ||
+    cleaned === 'LK' ||
+    cleaned === 'LAKI' ||
+    cleaned === 'LAKI-LAKI' ||
+    cleaned === 'LAKI LAKI' ||
+    cleaned === 'PRIA' ||
+    cleaned === 'M' ||
+    cleaned === 'MALE' ||
+    cleaned === 'COWOK'
+  ) {
+    return 'L';
+  }
+  if (
+    cleaned === 'P' ||
+    cleaned === 'PR' ||
+    cleaned === 'PEREMPUAN' ||
+    cleaned === 'WANITA' ||
+    cleaned === 'F' ||
+    cleaned === 'FEMALE' ||
+    cleaned === 'CEWEK'
+  ) {
+    return 'P';
+  }
+  return undefined;
+}
+
+export function parseStudentImportRows(
+  rows: unknown[][],
+  existingClasses: SchoolClass[],
+  existingUsers: AcademicUser[],
+  defaultClassId = ''
+): StudentImportParseResult {
+  if (!rows || rows.length === 0) {
+    return {
+      validRows: [],
+      errors: [{ rowNumber: 1, message: 'File Excel kosong. Gunakan format template yang disediakan.' }],
+    };
+  }
+
+  const { index: headerRowIndex, hasKnownHeader } = detectHeaderRowIndex(rows);
+  const headerRow = rows[headerRowIndex] ?? [];
+  const normalizedHeaders = headerRow.map(normalizeHeaderCell);
+
+  const findOptionalCol = (aliases: string[], excludes: string[] = []): number => {
+    const isExcluded = (h: string) => excludes.some((ex) => h.includes(ex));
+    // 1. Exact match priority
+    const exactIdx = normalizedHeaders.findIndex(
+      (h) => h && !isExcluded(h) && aliases.some((a) => h === a)
+    );
+    if (exactIdx >= 0) return exactIdx;
+    // 2. Starts-with match priority
+    const startsIdx = normalizedHeaders.findIndex(
+      (h) => h && !isExcluded(h) && aliases.some((a) => h.startsWith(`${a} `))
+    );
+    if (startsIdx >= 0) return startsIdx;
+    // 3. Substring match fallback
+    return normalizedHeaders.findIndex(
+      (h) => h && !isExcluded(h) && aliases.some((a) => h.includes(a))
+    );
+  };
+
+  const findCol = (aliases: string[], fallbackIndex: number, excludes: string[] = []): number => {
+    const idx = findOptionalCol(aliases, excludes);
+    return idx >= 0 ? idx : fallbackIndex;
+  };
+
+  const nameIdx = findCol(
+    ['nama lengkap', 'nama peserta didik', 'nama siswa', 'nama'],
+    0,
+    ['panggilan', 'ayah', 'ibu', 'wali', 'sekolah']
+  );
+  const nisnIdx = findCol(['nisn', 'identifier', 'nip', 'nik'], 1);
+  const nicknameIdx = hasKnownHeader
+    ? findOptionalCol(['nama panggilan', 'panggilan', 'nickname'])
+    : 2;
+  const emailIdx = hasKnownHeader ? findOptionalCol(['email', 'e-mail', 'surel']) : -1;
+  const classIdx = findCol(['kelas', 'rombel'], 3, ['diterima', 'asal']);
+  const genderIdx = findCol(['jenis kelamin l p', 'jenis kelamin', 'kelamin', 'gender', 'jk', 'l p'], 4);
+
+  const nisIdx = hasKnownHeader
+    ? findOptionalCol(['nis', 'nomor induk'], ['nisn', 'nss', 'nds'])
+    : -1;
+  const birthPlaceIdx = findOptionalCol(['tempat lahir']);
+  const birthDateIdx = findOptionalCol(['tanggal lahir', 'tgl lahir']);
+  const religionIdx = findOptionalCol(['agama']);
+  const familyStatusIdx = findOptionalCol(['status dalam keluarga', 'status keluarga']);
+  const childOrderIdx = findOptionalCol(['anak ke']);
+  const addressIdx = findOptionalCol(['alamat peserta didik', 'alamat siswa'], ['orang tua', 'ortu', 'wali']);
+  const phoneIdx = findOptionalCol(
+    ['no telepon siswa', 'telepon siswa', 'no hp siswa', 'hp siswa', 'no telepon', 'telp rumah'],
+    ['orang tua', 'ortu', 'wali']
+  );
+  const prevSchoolIdx = findOptionalCol(['sekolah asal', 'asal sekolah']);
+  const acceptedGradeIdx = findOptionalCol(['diterima di kelas', 'diterima kelas']);
+  const acceptedDateIdx = findOptionalCol(['tanggal diterima', 'tgl diterima']);
+  const fatherNameIdx = findOptionalCol(['nama ayah']);
+  const motherNameIdx = findOptionalCol(['nama ibu']);
+  const parentAddressIdx = findOptionalCol(['alamat orang tua', 'alamat ortu']);
+  const parentPhoneIdx = findOptionalCol(['no telepon orang tua', 'telepon orang tua', 'telp orang tua', 'telp ortu', 'hp orang tua']);
+  const fatherOccIdx = findOptionalCol(['pekerjaan ayah']);
+  const motherOccIdx = findOptionalCol(['pekerjaan ibu']);
+  const guardianNameIdx = findOptionalCol(['nama wali siswa', 'nama wali']);
+  const guardianAddressIdx = findOptionalCol(['alamat wali peserta didik', 'alamat wali']);
+  const guardianPhoneIdx = findOptionalCol(['no telepon wali', 'telepon wali', 'telp wali', 'hp wali']);
+  const guardianOccIdx = findOptionalCol(['pekerjaan wali']);
+
+  const startIndex = hasKnownHeader ? headerRowIndex + 1 : 0;
+
+  const classById = new Map<string, SchoolClass>();
+  for (const c of existingClasses) {
+    classById.set(c.id, c);
+  }
+
+  const existingIdentifiers = new Set(
+    existingUsers.map((u) => cleanCellValue(u.identifier).toLowerCase()).filter(Boolean)
+  );
+  const existingEmails = new Set(
+    existingUsers.map((u) => cleanCellValue(u.email).toLowerCase()).filter(Boolean)
+  );
+  const seenIdentifiers = new Set<string>();
+  const seenEmails = new Set<string>();
+
+  const validRows: ParsedStudentImportRow[] = [];
+  const errors: StudentImportError[] = [];
+
+  const cellText = (row: unknown[], idx: number): string => {
+    if (idx < 0) return '';
+    return cleanCellValue(row[idx]);
+  };
+
+  for (let i = startIndex; i < rows.length; i += 1) {
+    const row = rows[i] ?? [];
+    const rowNumber = i + 1;
+    const isRowEmpty = row.every((cell) => cleanCellValue(cell) === '');
+    if (isRowEmpty) continue;
+
+    const rawName = cellText(row, nameIdx);
+    const rawIdentifier = cellText(row, nisnIdx);
+    const rawNickname = cellText(row, nicknameIdx);
+    const rawEmail = cellText(row, emailIdx);
+    const rawClass = cellText(row, classIdx);
+    const rawGender = cellText(row, genderIdx);
+
+    const rowIssues: string[] = [];
+
+    const name = rawName.slice(0, 120);
+    if (!name) {
+      rowIssues.push('Nama lengkap wajib diisi');
+    }
+
+    const identifier = rawIdentifier.slice(0, 64);
+    if (!identifier) {
+      rowIssues.push('NISN wajib diisi');
+    } else {
+      const idKey = identifier.toLowerCase();
+      if (existingIdentifiers.has(idKey)) {
+        rowIssues.push(`NISN "${identifier}" sudah terdaftar`);
+      } else if (seenIdentifiers.has(idKey)) {
+        rowIssues.push(`NISN "${identifier}" duplikat di dalam file`);
+      }
+    }
+
+    let nickname = rawNickname ? rawNickname.slice(0, 80) : undefined;
+    let email: string | undefined;
+    if (rawEmail) {
+      if (rawEmail.includes('@')) {
+        const candidateEmail = rawEmail.slice(0, 200);
+        if (candidateEmail.length < 3 || !candidateEmail.includes('.')) {
+          rowIssues.push(`Format email "${candidateEmail}" tidak valid`);
+        } else {
+          const emailKey = candidateEmail.toLowerCase();
+          if (existingEmails.has(emailKey)) {
+            rowIssues.push(`Email "${candidateEmail}" sudah terdaftar`);
+          } else if (seenEmails.has(emailKey)) {
+            rowIssues.push(`Email "${candidateEmail}" duplikat di dalam file`);
+          } else {
+            email = candidateEmail;
+          }
+        }
+      } else if (!nickname && !PLACEHOLDER_EMAIL_VALUES.has(rawEmail.toLowerCase())) {
+        // Legacy template support: non-email text placed in old "Email *" column is treated as nickname for students.
+        nickname = rawEmail.slice(0, 80);
+      }
+    }
+
+    let resolvedClassId: string | undefined;
+    let resolvedClassName: string | undefined;
+    if (rawClass) {
+      const matchedClass = matchSchoolClass(rawClass, existingClasses);
+      if (!matchedClass) {
+        rowIssues.push(
+          `Kelas "${rawClass}" tidak ditemukan di Data Master. Sesuaikan dengan nama kelas aktif atau kosongkan kolom Kelas agar memakai Kelas Default.`
+        );
+      } else {
+        resolvedClassId = matchedClass.id;
+        resolvedClassName = matchedClass.name;
+      }
+    } else if (defaultClassId) {
+      const fallbackClass = classById.get(defaultClassId);
+      if (fallbackClass) {
+        resolvedClassId = fallbackClass.id;
+        resolvedClassName = fallbackClass.name;
+      }
+    }
+
+    let gender: 'L' | 'P' | undefined;
+    if (rawGender) {
+      gender = normalizeGenderValue(rawGender);
+      if (!gender) {
+        rowIssues.push(`Jenis kelamin "${rawGender}" harus L atau P`);
+      }
+    }
+
+    if (rowIssues.length > 0) {
+      errors.push({
+        rowNumber,
+        message: rowIssues.join('; '),
+      });
+      continue;
+    }
+
+    seenIdentifiers.add(identifier.toLowerCase());
+    if (email) {
+      seenEmails.add(email.toLowerCase());
+    }
+
+    const studentBiodata = normalizeStudentBiodata({
+      nis: cellText(row, nisIdx),
+      birthPlace: cellText(row, birthPlaceIdx),
+      birthDate: cellText(row, birthDateIdx),
+      religion: cellText(row, religionIdx),
+      familyStatus: cellText(row, familyStatusIdx),
+      childOrder: cellText(row, childOrderIdx),
+      address: cellText(row, addressIdx),
+      phone: cellText(row, phoneIdx),
+      previousSchool: cellText(row, prevSchoolIdx),
+      acceptedGrade: cellText(row, acceptedGradeIdx),
+      acceptedDate: cellText(row, acceptedDateIdx),
+      fatherName: cellText(row, fatherNameIdx),
+      motherName: cellText(row, motherNameIdx),
+      parentAddress: cellText(row, parentAddressIdx),
+      parentPhone: cellText(row, parentPhoneIdx),
+      fatherOccupation: cellText(row, fatherOccIdx),
+      motherOccupation: cellText(row, motherOccIdx),
+      guardianName: cellText(row, guardianNameIdx),
+      guardianAddress: cellText(row, guardianAddressIdx),
+      guardianPhone: cellText(row, guardianPhoneIdx),
+      guardianOccupation: cellText(row, guardianOccIdx),
+    });
+
+    validRows.push({
+      rowNumber,
+      name,
+      identifier,
+      nickname,
+      email,
+      classId: resolvedClassId,
+      className: resolvedClassName,
+      gender,
+      studentBiodata,
+    });
+  }
+
+  if (validRows.length === 0 && errors.length === 0) {
+    errors.push({
+      rowNumber: startIndex + 1,
+      message: 'Belum ada baris data siswa pada file Excel yang diunggah.',
+    });
+  }
+
+  return { validRows, errors };
+}
+
+
