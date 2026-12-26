@@ -119,8 +119,9 @@ export const AppShell: React.FC = () => {
           { id: 'beranda', label: 'Beranda', icon: Home },
           { id: 'lms', label: 'Kelas LMS', icon: BookOpen },
           { id: 'presensi', label: 'Presensi', icon: ClipboardCheck },
-          { id: 'erapor', label: 'e-Rapor', icon: GraduationCap },
-          { id: 'db', label: 'Skema DB', icon: Database },
+          // Disembunyikan sementara untuk pengguna siswa:
+          // { id: 'erapor', label: 'e-Rapor', icon: GraduationCap },
+          // { id: 'db', label: 'Skema DB', icon: Database },
         ];
       case 'ortu':
         return [
@@ -159,7 +160,7 @@ export const AppShell: React.FC = () => {
   };
 
   const renderMainContent = () => {
-    if (activeTab === 'db') {
+    if (activeTab === 'db' && activeRole !== 'siswa') {
       return <DatabaseDocsView />;
     }
     switch (activeRole) {
@@ -172,7 +173,12 @@ export const AppShell: React.FC = () => {
       case 'walikelas':
         return <WaliKelasViews activeTab={activeTab} />;
       case 'siswa':
-        return <SiswaViews activeTab={activeTab} onNavigateTab={setActiveTab} />;
+        return (
+          <SiswaViews
+            activeTab={activeTab === 'erapor' || activeTab === 'db' ? 'beranda' : activeTab}
+            onNavigateTab={setActiveTab}
+          />
+        );
       case 'ortu':
         return <OrtuViews activeTab={activeTab} onNavigateTab={setActiveTab} />;
     }
