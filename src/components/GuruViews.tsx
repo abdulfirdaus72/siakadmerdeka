@@ -75,6 +75,7 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
     deleteQuiz,
     gradeSubmission,
     saveAttendanceBatch,
+    deleteAttendancesBatch,
     updateStudentGrade,
   } = useAcademic();
 
@@ -161,6 +162,9 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
     subject: string;
     bodyText: string;
   } | null>(null);
+  const [confirmDeleteAttId, setConfirmDeleteAttId] = useState<string | null>(null);
+  const [confirmDeleteMeetingAtt, setConfirmDeleteMeetingAtt] = useState(false);
+  const [isDeletingAtt, setIsDeletingAtt] = useState(false);
 
   const currentSubject = subjects.find((s) => s.id === selectedSubjectId) ?? subjects[0];
   const subjectTps = tps.filter((t) => t.subjectId === currentSubject?.id);
@@ -2146,6 +2150,62 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
       { code: 'I', label: 'I', activeClass: 'bg-blue-600 text-white border-blue-600' },
       { code: 'A', label: 'A', activeClass: 'bg-red-600 text-white border-red-600' },
     ];
+    const savedMeetingRecords = attendances.filter(
+      (a) =>
+        a.date === attDate &&
+        a.classId === selectedClassId &&
+        a.subjectId === selectedSubjectId
+    );
+
+    const handleDeleteSingleAttendance = async (attendanceId: string, studentId: string, studentName: string) => {
+      setIsDeletingAtt(true);
+      setFormError(null);
+      try {
+        const { deletedNotifCount } = await deleteAttendancesBatch([attendanceId]);
+        setConfirmDeleteAttId(null);
+        setAttDraft((prev) => ({
+          ...prev,
+          [studentId]: { status: 'H', note: '' },
+        }));
+        showToast(
+          `Presensi ${studentName} tanggal ${attDate} berhasil dihapus${
+            deletedNotifCount > 0 ? ` (${deletedNotifCount} notifikasi orang tua ikut dihapus).` : '.'
+          }`
+        );
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : 'Gagal menghapus data presensi.');
+      } finally {
+        setIsDeletingAtt(false);
+      }
+    };
+
+    const handleDeleteMeetingAttendances = async () => {
+      if (savedMeetingRecords.length === 0) return;
+      setIsDeletingAtt(true);
+      setFormError(null);
+      try {
+        const { deletedCount, deletedNotifCount } = await deleteAttendancesBatch(
+          savedMeetingRecords.map((r) => r.id)
+        );
+        setConfirmDeleteMeetingAtt(false);
+        setConfirmDeleteAttId(null);
+        setLastAttAlertEmails(null);
+        const resetDraft: Record<string, { status: AttendanceStatus; note: string }> = {};
+        classStudents.forEach((s) => {
+          resetDraft[s.id] = { status: 'H', note: '' };
+        });
+        setAttDraft(resetDraft);
+        showToast(
+          `${deletedCount} catatan presensi tanggal ${attDate} berhasil dihapus${
+            deletedNotifCount > 0 ? ` (${deletedNotifCount} notifikasi orang tua ikut dihapus).` : '.'
+          }`
+        );
+      } catch (err) {
+        setFormError(err instanceof Error ? err.message : 'Gagal menghapus presensi pertemuan ini.');
+      } finally {
+        setIsDeletingAtt(false);
+      }
+    };
 
     return (
       <div className="space-y-5">
@@ -2167,28 +2227,82 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
               id="att-date"
               type="date"
               value={attDate}
-              onChange={(e) => setAttDate(e.target.value)}
+              onChange={(e) => {
+                setAttDate(e.target.value);
+                setConfirmDeleteAttId(null);
+                setConfirmDeleteMeetingAtt(false);
+              }}
               className="h-10 rounded-xl border border-slate-200 px-3 text-sm font-mono"
             />
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              const allPresent: Record<string, { status: AttendanceStatus; note: string }> = {};
-              classStudents.forEach((s) => {
-                allPresent[s.id] = { status: 'H', note: '' };
-              });
-              setAttDraft(allPresent);
-            }}
-            className="min-h-[40px] rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            Tandai Semua Hadir (H)
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                const allPresent: Record<string, { status: AttendanceStatus; note: string }> = {};
+                classStudents.forEach((s) => {
+                  allPresent[s.id] = { status: 'H', note: '' };
+                });
+                setAttDraft(allPresent);
+              }}
+              className="min-h-[40px] rounded-xl border border-slate-200 px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+            >
+              Tandai Semua Hadir (H)
+            </button>
+            {savedMeetingRecords.length > 0 && !confirmDeleteMeetingAtt && (
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmDeleteAttId(null);
+                  setConfirmDeleteMeetingAtt(true);
+                }}
+                disabled={isDeletingAtt}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-red-200 bg-red-50 px-3.5 py-2 text-xs font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50 transition-colors"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Hapus Presensi ({savedMeetingRecords.length})</span>
+              </button>
+            )}
+          </div>
         </div>
+
+        {confirmDeleteMeetingAtt && savedMeetingRecords.length > 0 && (
+          <div className="flex flex-col gap-3 rounded-xl border border-red-200 bg-red-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <p className="text-xs font-medium text-red-900">
+              Hapus semua <span className="font-bold">{savedMeetingRecords.length}</span> data presensi
+              pada tanggal <span className="font-mono font-semibold">{attDate}</span> untuk kelas &amp;
+              mata pelajaran ini? Notifikasi orang tua yang terkait juga akan dihapus.
+            </p>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteMeetingAtt(false)}
+                disabled={isDeletingAtt}
+                className="inline-flex min-h-[36px] items-center rounded-lg border border-red-200 bg-white px-3 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleDeleteMeetingAttendances()}
+                disabled={isDeletingAtt}
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-red-600 px-3 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isDeletingAtt ? 'Menghapus...' : 'Ya, Hapus Semua'}</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {toast && (
           <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
             {toast}
+          </div>
+        )}
+        {formError && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
+            {formError}
           </div>
         )}
 
@@ -2201,14 +2315,25 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
             <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100">
               {classStudents.map((stu) => {
                 const current = attDraft[stu.id] ?? { status: 'H', note: '' };
+                const savedRecord = savedMeetingRecords.find((r) => r.studentId === stu.id);
+                const isConfirmingRowDelete = savedRecord && confirmDeleteAttId === savedRecord.id;
                 return (
                   <div
                     key={stu.id}
-                    className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
+                    className={`flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between transition-colors ${
+                      isConfirmingRowDelete ? 'bg-red-50/50' : ''
+                    }`}
                   >
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-slate-900">{stu.name}</p>
-                      <p className="font-mono text-xs text-slate-500">NISN {stu.identifier}</p>
+                      <p className="font-mono text-xs text-slate-500">
+                        NISN {stu.identifier}
+                        {savedRecord ? (
+                          <span className="ml-2 font-sans font-medium text-emerald-700">
+                            · Tersimpan ({savedRecord.status})
+                          </span>
+                        ) : null}
+                      </p>
                     </div>
 
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -2252,6 +2377,47 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                           className="h-11 rounded-xl border border-slate-200 px-3 text-xs sm:w-44"
                         />
                       )}
+                      {savedRecord &&
+                        (isConfirmingRowDelete ? (
+                          <div className="flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleDeleteSingleAttendance(
+                                  savedRecord.id,
+                                  stu.id,
+                                  stu.name
+                                )
+                              }
+                              disabled={isDeletingAtt}
+                              className="inline-flex min-h-[38px] items-center rounded-lg bg-red-600 px-2.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                            >
+                              {isDeletingAtt ? '...' : 'Ya, Hapus'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteAttId(null)}
+                              disabled={isDeletingAtt}
+                              className="inline-flex min-h-[38px] items-center rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                            >
+                              Batal
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setConfirmDeleteMeetingAtt(false);
+                              setConfirmDeleteAttId(savedRecord.id);
+                            }}
+                            disabled={isDeletingAtt}
+                            aria-label={`Hapus presensi ${stu.name}`}
+                            title={`Hapus presensi ${stu.name}`}
+                            className="inline-flex min-h-[40px] min-w-[40px] items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-50 transition-colors"
+                          >
+                            <Trash2 className="h-4 w-4" aria-hidden="true" />
+                          </button>
+                        ))}
                     </div>
                   </div>
                 );

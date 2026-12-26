@@ -57,6 +57,7 @@ export const WaliKelasViews: React.FC<WaliKelasViewsProps> = ({ activeTab }) => 
     addP5Assessment,
     updateReportNote,
     updateUser,
+    deleteAttendancesBatch,
   } = useAcademic();
 
   const homeroomClass =
@@ -99,6 +100,10 @@ export const WaliKelasViews: React.FC<WaliKelasViewsProps> = ({ activeTab }) => 
     bodyText: string;
     studentName: string;
   } | null>(null);
+  const [showAttHistory, setShowAttHistory] = useState(false);
+  const [attHistoryStudentFilter, setAttHistoryStudentFilter] = useState('');
+  const [confirmDeleteAttId, setConfirmDeleteAttId] = useState<string | null>(null);
+  const [isDeletingAtt, setIsDeletingAtt] = useState(false);
   const [bioGenderDraft, setBioGenderDraft] = useState<'L' | 'P' | ''>(selectedStudent?.gender ?? '');
   const [bioNicknameDraft, setBioNicknameDraft] = useState(selectedStudent?.nickname ?? '');
   const [bioDraft, setBioDraft] = useState<StudentBiodata>(selectedStudent?.studentBiodata ?? {});
@@ -167,9 +172,31 @@ export const WaliKelasViews: React.FC<WaliKelasViewsProps> = ({ activeTab }) => 
   );
 
   if (activeTab === 'rekap') {
-    const classStats = calculateAttendanceStats(
-      attendances.filter((a) => a.classId === homeroomClass?.id)
-    );
+    const classAttendances = attendances
+      .filter((a) => a.classId === homeroomClass?.id)
+      .sort((a, b) => b.date.localeCompare(a.date));
+    const classStats = calculateAttendanceStats(classAttendances);
+    const filteredHistory = attHistoryStudentFilter
+      ? classAttendances.filter((a) => a.studentId === attHistoryStudentFilter)
+      : classAttendances;
+
+    const handleDeleteAttRecord = async (attId: string, studentName: string, date: string) => {
+      setIsDeletingAtt(true);
+      setErrorMsg(null);
+      try {
+        const { deletedNotifCount } = await deleteAttendancesBatch([attId]);
+        setConfirmDeleteAttId(null);
+        notify(
+          `Catatan presensi ${studentName} (${date}) berhasil dihapus${
+            deletedNotifCount > 0 ? ` (${deletedNotifCount} notifikasi orang tua ikut dihapus).` : '.'
+          }`
+        );
+      } catch (err) {
+        setErrorMsg(err instanceof Error ? err.message : 'Gagal menghapus catatan presensi.');
+      } finally {
+        setIsDeletingAtt(false);
+      }
+    };
 
     return (
       <div className="space-y-5">
@@ -303,6 +330,155 @@ export const WaliKelasViews: React.FC<WaliKelasViewsProps> = ({ activeTab }) => 
             {toast}
           </div>
         )}
+        {errorMsg && (
+          <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-2.5 text-xs font-medium text-red-800">
+            {errorMsg}
+          </div>
+        )}
+
+        <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowAttHistory((prev) => !prev)}
+            className="flex min-h-[48px] w-full items-center justify-between gap-3 px-4 py-3 text-left hover:bg-slate-50 transition-colors"
+          >
+            <div>
+              <p className="text-sm font-semibold text-slate-900">
+                Riwayat Presensi Tersimpan ({classAttendances.length})
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Buka daftar ini untuk menghapus catatan presensi yang salah input.
+              </p>
+            </div>
+            <span className="shrink-0 text-xs font-semibold text-blue-700">
+              {showAttHistory ? 'Tutup' : 'Kelola / Hapus'}
+            </span>
+          </button>
+
+          {showAttHistory && (
+            <div className="border-t border-slate-200 p-4 space-y-3">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <label htmlFor="att-history-filter" className="text-xs font-medium text-slate-700">
+                  Filter Siswa:
+                </label>
+                <select
+                  id="att-history-filter"
+                  value={attHistoryStudentFilter}
+                  onChange={(e) => {
+                    setAttHistoryStudentFilter(e.target.value);
+                    setConfirmDeleteAttId(null);
+                  }}
+                  className="h-9 rounded-xl border border-slate-200 bg-slate-50 px-3 text-xs text-slate-800 sm:w-64"
+                >
+                  <option value="">Semua Siswa ({classAttendances.length})</option>
+                  {classStudents.map((stu) => (
+                    <option key={stu.id} value={stu.id}>
+                      {stu.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {filteredHistory.length === 0 ? (
+                <p className="py-4 text-center text-xs text-slate-500">
+                  Belum ada catatan presensi tersimpan untuk filter ini.
+                </p>
+              ) : (
+                <div className="max-h-72 overflow-y-auto divide-y divide-slate-100 rounded-xl border border-slate-200">
+                  {filteredHistory.slice(0, 60).map((rec) => {
+                    const stu = users.find((u) => u.id === rec.studentId);
+                    const subj = rec.subjectId
+                      ? subjects.find((s) => s.id === rec.subjectId)
+                      : null;
+                    const isConfirming = confirmDeleteAttId === rec.id;
+                    const badgeClass =
+                      rec.status === 'H'
+                        ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                        : rec.status === 'S'
+                          ? 'bg-amber-50 text-amber-700 border-amber-200'
+                          : rec.status === 'I'
+                            ? 'bg-blue-50 text-blue-700 border-blue-200'
+                            : 'bg-red-50 text-red-700 border-red-200';
+                    return (
+                      <div
+                        key={rec.id}
+                        className={`flex flex-col gap-2 px-3 py-2.5 sm:flex-row sm:items-center sm:justify-between ${
+                          isConfirming ? 'bg-red-50/50' : ''
+                        }`}
+                      >
+                        <div className="min-w-0 text-xs">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="font-mono font-semibold text-slate-700">
+                              {rec.date}
+                            </span>
+                            <span
+                              className={`inline-flex items-center rounded border px-1.5 py-0.5 text-[10px] font-bold ${badgeClass}`}
+                            >
+                              {rec.status}
+                            </span>
+                            <span className="font-semibold text-slate-900 truncate">
+                              {stu?.name ?? rec.studentId}
+                            </span>
+                          </div>
+                          <p className="mt-0.5 text-[11px] text-slate-500 truncate">
+                            {subj ? subj.name : 'Umum'}
+                            {rec.note ? ` · ${rec.note}` : ''}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {isConfirming ? (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  void handleDeleteAttRecord(
+                                    rec.id,
+                                    stu?.name ?? 'Siswa',
+                                    rec.date
+                                  )
+                                }
+                                disabled={isDeletingAtt}
+                                className="inline-flex min-h-[32px] items-center rounded-lg bg-red-600 px-2.5 text-[11px] font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                              >
+                                {isDeletingAtt ? '...' : 'Ya, Hapus'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setConfirmDeleteAttId(null)}
+                                disabled={isDeletingAtt}
+                                className="inline-flex min-h-[32px] items-center rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50"
+                              >
+                                Batal
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setConfirmDeleteAttId(rec.id)}
+                              disabled={isDeletingAtt}
+                              aria-label={`Hapus presensi ${stu?.name ?? 'siswa'} tanggal ${rec.date}`}
+                              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-[11px] font-semibold text-slate-600 hover:border-red-200 hover:bg-red-50 hover:text-red-700 disabled:opacity-50 transition-colors"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                              <span>Hapus</span>
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {filteredHistory.length > 60 && (
+                    <p className="px-3 py-2 text-center text-[11px] text-slate-500">
+                      Menampilkan 60 catatan terbaru dari {filteredHistory.length}. Gunakan filter
+                      siswa untuk mencari catatan lainnya.
+                    </p>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
 
         <GmailComposeModal
           open={Boolean(emailDraft)}

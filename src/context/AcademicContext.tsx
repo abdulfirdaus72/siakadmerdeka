@@ -233,6 +233,9 @@ interface AcademicContextValue extends AcademicState {
     entries: { studentId: string; status: AttendanceStatus; note?: string }[],
     recordedBy: string
   ) => { notifiedCount: number };
+  deleteAttendancesBatch: (
+    attendanceIds: string[]
+  ) => Promise<{ deletedCount: number; deletedNotifCount: number }>;
   markNotificationRead: (notificationId: string) => void;
   // e-Rapor Guru & Wali Kelas actions
   updateStudentGrade: (
@@ -2478,6 +2481,57 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return { notifiedCount };
   };
 
+  const deleteAttendancesBatch = async (
+    attendanceIds: string[]
+  ): Promise<{ deletedCount: number; deletedNotifCount: number }> => {
+    if (!authUser || !authUser.emailVerified) {
+      throw new Error(
+        'Silakan masuk dengan akun Google terverifikasi terlebih dahulu sebelum menghapus presensi.'
+      );
+    }
+    requireOwnerUid();
+    const cleanIds = Array.from(
+      new Set(attendanceIds.map((id) => id.trim()).filter((id) => id.length > 0 && id.length <= 128))
+    );
+    if (cleanIds.length === 0) return { deletedCount: 0, deletedNotifCount: 0 };
+
+    const targetIdSet = new Set(cleanIds);
+    const linkedNotifIds = state.notifications
+      .filter((n) => targetIdSet.has(n.attendanceId))
+      .map((n) => n.id);
+
+    const deleteOps: { collectionName: 'attendances' | 'parent_notifications'; id: string }[] = [
+      ...linkedNotifIds.map((id) => ({ collectionName: 'parent_notifications' as const, id })),
+      ...cleanIds.map((id) => ({ collectionName: 'attendances' as const, id })),
+    ];
+
+    const chunkSize = 200;
+    try {
+      for (let i = 0; i < deleteOps.length; i += chunkSize) {
+        const batch = writeBatch(db);
+        const chunk = deleteOps.slice(i, i + chunkSize);
+        chunk.forEach((op) => {
+          batch.delete(doc(db, op.collectionName, op.id));
+        });
+        await batch.commit();
+      }
+      return { deletedCount: cleanIds.length, deletedNotifCount: linkedNotifIds.length };
+    } catch (err) {
+      const code =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
+      const message = err instanceof Error ? err.message : String(err);
+      reportError(err, OperationType.DELETE, 'attendances');
+      if (code === 'permission-denied' || message.includes('permission-denied')) {
+        throw new Error(
+          'Akses hapus presensi ditolak. Hanya Admin, Guru Mata Pelajaran, atau Wali Kelas yang dapat menghapus presensi.'
+        );
+      }
+      throw new Error(`Gagal menghapus data presensi: ${message}`);
+    }
+  };
+
   const markNotificationRead = (notificationId: string) => {
     requireOwnerUid();
     void (async () => {
@@ -2702,6 +2756,7 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         submitAssignment,
         submitQuizAttempt,
         saveAttendanceBatch,
+        deleteAttendancesBatch,
         markNotificationRead,
         updateStudentGrade,
         addExtracurricular,
