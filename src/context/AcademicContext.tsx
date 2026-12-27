@@ -964,12 +964,21 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         quizId: String(d.quizId ?? ''),
         studentId: String(d.studentId ?? ''),
         answers: (d.answers as Record<string, number>) ?? {},
-        score: Number(d.score ?? 0),
-        rawScore: typeof d.rawScore === 'number' ? d.rawScore : undefined,
-        correctCount: Number(d.correctCount ?? 0),
-        totalQuestions: Number(d.totalQuestions ?? 1),
-        violationCount: typeof d.violationCount === 'number' ? d.violationCount : 0,
-        penaltyPoints: typeof d.penaltyPoints === 'number' ? d.penaltyPoints : 0,
+        score: Math.max(0, Math.min(100, Number.isFinite(Number(d.score)) ? Number(d.score) : 0)),
+        rawScore:
+          typeof d.rawScore === 'number' && Number.isFinite(d.rawScore)
+            ? Math.max(0, Math.min(100, d.rawScore))
+            : undefined,
+        correctCount: Math.max(0, Number.isFinite(Number(d.correctCount)) ? Number(d.correctCount) : 0),
+        totalQuestions: Math.max(1, Number.isFinite(Number(d.totalQuestions)) ? Number(d.totalQuestions) : 1),
+        violationCount:
+          typeof d.violationCount === 'number' && Number.isFinite(d.violationCount)
+            ? Math.max(0, Math.min(100, Math.floor(d.violationCount)))
+            : 0,
+        penaltyPoints:
+          typeof d.penaltyPoints === 'number' && Number.isFinite(d.penaltyPoints)
+            ? Math.max(0, Math.min(100, d.penaltyPoints))
+            : 0,
         violationLog: Array.isArray(d.violationLog)
           ? (d.violationLog as unknown[]).map((x) => String(x)).slice(0, 20)
           : undefined,
@@ -2427,6 +2436,10 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     violationInfo?: { violationCount: number; violationLog: string[] }
   ): QuizAttempt => {
     const ownerUid = requireOwnerUid();
+    const effectiveStudentId = clampText(
+      !isCloudAdmin && activeLinkedUserId ? activeLinkedUserId : studentId,
+      128
+    );
     const quiz = state.quizzes.find((q) => q.id === quizId);
     const penaltyRate = quiz?.penaltyPerViolation ?? 10;
     const rawViolations = Math.max(0, Math.min(100, Math.floor(violationInfo?.violationCount ?? 0)));
@@ -2434,8 +2447,18 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ? violationInfo.violationLog.map((item) => clampText(String(item), 160)).slice(0, 20)
       : [];
 
+    const safeAnswers: Record<string, number> = {};
+    Object.entries(answers || {})
+      .slice(0, 100)
+      .forEach(([key, val]) => {
+        const cleanKey = clampText(String(key), 128);
+        if (cleanKey && typeof val === 'number' && Number.isFinite(val)) {
+          safeAnswers[cleanKey] = Math.max(0, Math.floor(val));
+        }
+      });
+
     const result = quiz
-      ? calculateQuizResult(quiz.questions, answers, rawViolations, penaltyRate)
+      ? calculateQuizResult(quiz.questions, safeAnswers, rawViolations, penaltyRate)
       : {
           score: 0,
           rawScore: 0,
@@ -2445,19 +2468,34 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           penaltyPoints: 0,
         };
 
+    const safeRawScore = Math.max(0, Math.min(100, Number.isFinite(result.rawScore) ? result.rawScore : 0));
+    const safePenaltyPoints = Math.max(
+      0,
+      Math.min(safeRawScore, Number.isFinite(result.penaltyPoints) ? result.penaltyPoints : 0)
+    );
+    const safeScore = Math.max(0, Math.min(100, safeRawScore - safePenaltyPoints));
+    const safeTotalQuestions = Math.max(
+      1,
+      Math.min(100, Math.floor(Number.isFinite(result.totalQuestions) ? result.totalQuestions : 1))
+    );
+    const safeCorrectCount = Math.max(
+      0,
+      Math.min(safeTotalQuestions, Math.floor(Number.isFinite(result.correctCount) ? result.correctCount : 0))
+    );
+
     const id = makeDocId('qa');
     const submittedAt = new Date().toISOString();
     const attempt: QuizAttempt = {
       id,
       quizId,
-      studentId,
-      answers,
-      score: result.score,
-      rawScore: result.rawScore,
-      correctCount: result.correctCount,
-      totalQuestions: Math.max(1, result.totalQuestions),
+      studentId: effectiveStudentId,
+      answers: safeAnswers,
+      score: safeScore,
+      rawScore: safeRawScore,
+      correctCount: safeCorrectCount,
+      totalQuestions: safeTotalQuestions,
       violationCount: result.violationCount,
-      penaltyPoints: result.penaltyPoints,
+      penaltyPoints: safePenaltyPoints,
       violationLog: safeLog.length > 0 ? safeLog : undefined,
       submittedAt,
     };
@@ -2467,14 +2505,14 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         const docData: Record<string, unknown> = {
           id,
           quizId: clampText(quizId, 128),
-          studentId: clampText(studentId, 128),
-          answers,
-          score: result.score,
-          rawScore: result.rawScore,
-          correctCount: result.correctCount,
-          totalQuestions: Math.max(1, result.totalQuestions),
+          studentId: effectiveStudentId,
+          answers: safeAnswers,
+          score: safeScore,
+          rawScore: safeRawScore,
+          correctCount: safeCorrectCount,
+          totalQuestions: safeTotalQuestions,
           violationCount: result.violationCount,
-          penaltyPoints: result.penaltyPoints,
+          penaltyPoints: safePenaltyPoints,
           submittedAt,
           ownerUid,
           createdAt: serverTimestamp(),

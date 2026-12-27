@@ -126,7 +126,7 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
         violationCountRef.current = nextCount;
         setViolationAlert(
           `Pelanggaran #${nextCount} tercatat (${reason}). Nilai akhir akan dikurangi ${
-            penaltyRate > 0 ? `${nextCount * penaltyRate} poin` : 'sesuai kebijakan guru'
+            penaltyRate > 0 ? `${nextCount * penaltyRate} poin (nilai minimal 0)` : 'sesuai kebijakan guru'
           }.`
         );
         return nextCount;
@@ -390,7 +390,7 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
             <span>
               Kuis hanya dapat dikerjakan <strong>1 kali</strong>. Jangan berpindah tab, meminimalkan
               browser, atau keluar dari jendela ini—setiap pelanggaran tercatat otomatis dan mengurangi
-              nilai akhir sebesar <strong>{penaltyRate} poin</strong>.
+              nilai akhir sebesar <strong>{penaltyRate} poin</strong> (nilai minimal <strong>0</strong>).
             </span>
           </div>
 
@@ -742,7 +742,7 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                       <div className="mt-1 space-y-0.5 text-xs">
                         <p className="font-medium text-emerald-700">
                           Selesai dikerjakan · Skor Akhir:{' '}
-                          <span className="font-mono font-bold">{attempt.score}</span> (
+                          <span className="font-mono font-bold">{Math.max(0, attempt.score)}</span> (
                           {attempt.correctCount}/{attempt.totalQuestions} benar)
                         </p>
                         {(attempt.violationCount ?? 0) > 0 && (

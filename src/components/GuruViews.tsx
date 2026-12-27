@@ -1422,6 +1422,9 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                   aria-label="Pengurangan poin per pelanggaran"
                   className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 font-mono text-sm"
                 />
+                <p className="mt-1 text-[11px] text-slate-500">
+                  Nilai akhir minimal otomatis 0 (tidak pernah minus).
+                </p>
               </div>
             </div>
             <div>

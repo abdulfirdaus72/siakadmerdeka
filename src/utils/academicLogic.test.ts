@@ -649,6 +649,16 @@ test('calculateQuizResult deducts violation penalties safely and clamps final sc
   assert.equal(floored.penaltyPoints, 75);
   assert.equal(floored.score, 0);
 
+  const zeroWithViolations = calculateQuizResult(questions, { q1: 0, q2: 0, q3: 0, q4: 0 }, 8, 25);
+  assert.equal(zeroWithViolations.rawScore, 0);
+  assert.equal(zeroWithViolations.penaltyPoints, 0);
+  assert.equal(zeroWithViolations.score, 0);
+
+  const negativeAttempt = calculateQuizResult(questions, { q1: 1, q2: 0, q3: 0, q4: 0 }, 12, 10);
+  assert.equal(negativeAttempt.rawScore, 25);
+  assert.equal(negativeAttempt.penaltyPoints, 25);
+  assert.equal(negativeAttempt.score, 0);
+
   const noPenalty = calculateQuizResult(questions, answers, 5, 0);
   assert.equal(noPenalty.penaltyPoints, 0);
   assert.equal(noPenalty.score, 75);
