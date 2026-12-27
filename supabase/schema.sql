@@ -121,7 +121,17 @@ AS $$
   );
 $$;
 
--- 5. Aktifkan Row Level Security (RLS)
+-- 5. Aktifkan Row Level Security (RLS) & Table Grants
+--    Catatan: Token Firebase Auth bawaan tidak selalu memuat claim role='authenticated',
+--    sehingga PostgREST sering memetakan token Firebase valid ke role 'anon' sambil tetap
+--    memverifikasi tanda tangan JWT dan mengisi auth.jwt() secara kriptografis.
+--    Karena itu policy dipasang pada TO anon, authenticated namun TETAP wajib lolos
+--    cek JWT Firebase terverifikasi (fb_is_verified / fb_is_staff / fb_is_admin).
+GRANT USAGE ON SCHEMA public TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.quiz_staff TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.lms_quizzes TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.quiz_attempts TO anon, authenticated;
+
 ALTER TABLE public.quiz_staff ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.lms_quizzes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.quiz_attempts ENABLE ROW LEVEL SECURITY;
@@ -129,24 +139,24 @@ ALTER TABLE public.quiz_attempts ENABLE ROW LEVEL SECURITY;
 -- Policy: quiz_staff
 DROP POLICY IF EXISTS quiz_staff_select ON public.quiz_staff;
 CREATE POLICY quiz_staff_select ON public.quiz_staff
-  FOR SELECT TO authenticated
+  FOR SELECT TO anon, authenticated
   USING (public.fb_is_verified() AND (public.fb_is_admin() OR lower(email) = public.fb_email()));
 
 DROP POLICY IF EXISTS quiz_staff_admin_write ON public.quiz_staff;
 CREATE POLICY quiz_staff_admin_write ON public.quiz_staff
-  FOR ALL TO authenticated
+  FOR ALL TO anon, authenticated
   USING (public.fb_is_admin())
   WITH CHECK (public.fb_is_admin());
 
 -- Policy: lms_quizzes
 DROP POLICY IF EXISTS lms_quizzes_select ON public.lms_quizzes;
 CREATE POLICY lms_quizzes_select ON public.lms_quizzes
-  FOR SELECT TO authenticated
+  FOR SELECT TO anon, authenticated
   USING (public.fb_is_verified());
 
 DROP POLICY IF EXISTS lms_quizzes_insert ON public.lms_quizzes;
 CREATE POLICY lms_quizzes_insert ON public.lms_quizzes
-  FOR INSERT TO authenticated
+  FOR INSERT TO anon, authenticated
   WITH CHECK (
     public.fb_is_staff()
     AND owner_uid = public.fb_uid()
@@ -154,19 +164,19 @@ CREATE POLICY lms_quizzes_insert ON public.lms_quizzes
 
 DROP POLICY IF EXISTS lms_quizzes_update ON public.lms_quizzes;
 CREATE POLICY lms_quizzes_update ON public.lms_quizzes
-  FOR UPDATE TO authenticated
+  FOR UPDATE TO anon, authenticated
   USING (public.fb_is_staff() OR (public.fb_is_verified() AND owner_uid = public.fb_uid()))
   WITH CHECK (public.fb_is_staff() OR (public.fb_is_verified() AND owner_uid = public.fb_uid()));
 
 DROP POLICY IF EXISTS lms_quizzes_delete ON public.lms_quizzes;
 CREATE POLICY lms_quizzes_delete ON public.lms_quizzes
-  FOR DELETE TO authenticated
+  FOR DELETE TO anon, authenticated
   USING (public.fb_is_staff() OR (public.fb_is_verified() AND owner_uid = public.fb_uid()));
 
 -- Policy: quiz_attempts
 DROP POLICY IF EXISTS quiz_attempts_select ON public.quiz_attempts;
 CREATE POLICY quiz_attempts_select ON public.quiz_attempts
-  FOR SELECT TO authenticated
+  FOR SELECT TO anon, authenticated
   USING (
     public.fb_is_verified() AND (
       public.fb_is_staff()
@@ -181,7 +191,7 @@ CREATE POLICY quiz_attempts_select ON public.quiz_attempts
 -- Siswa (dan guru) dapat menyimpan hasil kuis miliknya sendiri (score otomatis >= 0, max 1x per quiz_id + student_id)
 DROP POLICY IF EXISTS quiz_attempts_insert ON public.quiz_attempts;
 CREATE POLICY quiz_attempts_insert ON public.quiz_attempts
-  FOR INSERT TO authenticated
+  FOR INSERT TO anon, authenticated
   WITH CHECK (
     public.fb_is_verified()
     AND owner_uid = public.fb_uid()
@@ -192,7 +202,7 @@ CREATE POLICY quiz_attempts_insert ON public.quiz_attempts
 -- Hanya staf/admin/pembuat kuis yang boleh mengubah atau menghapus (Reset Nilai)
 DROP POLICY IF EXISTS quiz_attempts_update ON public.quiz_attempts;
 CREATE POLICY quiz_attempts_update ON public.quiz_attempts
-  FOR UPDATE TO authenticated
+  FOR UPDATE TO anon, authenticated
   USING (
     public.fb_is_staff()
     OR EXISTS (
@@ -210,7 +220,7 @@ CREATE POLICY quiz_attempts_update ON public.quiz_attempts
 
 DROP POLICY IF EXISTS quiz_attempts_delete ON public.quiz_attempts;
 CREATE POLICY quiz_attempts_delete ON public.quiz_attempts
-  FOR DELETE TO authenticated
+  FOR DELETE TO anon, authenticated
   USING (
     public.fb_is_staff()
     OR EXISTS (

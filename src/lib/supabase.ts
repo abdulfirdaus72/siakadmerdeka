@@ -16,6 +16,10 @@ export const isSupabaseConfigured = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE
  * user's fresh Firebase ID token (verified in Supabase via Firebase JWKS).
  */
 export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
+  auth: {
+    persistSession: false,
+    autoRefreshToken: false,
+  },
   accessToken: async () => {
     const user = auth.currentUser;
     if (!user) return null;

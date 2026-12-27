@@ -207,7 +207,7 @@ export function formatSupabaseQuizError(
     return 'Tabel kuis di Supabase belum dibuat. Jalankan isi file supabase/schema.sql di SQL Editor Supabase terlebih dahulu.';
   }
   if (code === '42501' || /row-level security/i.test(message)) {
-    return `Akses ditolak saat ${action} kuis di Supabase. Pastikan akun Anda sudah aktif dan Firebase Auth sudah diaktifkan di Third-Party Auth Supabase.`;
+    return `Akses ditolak saat ${action} kuis di Supabase. Pastikan akun Anda sudah aktif dan Firebase Auth sudah diaktifkan di Third-Party Auth Supabase.${message ? ` [${message}]` : ''}`;
   }
   if (/jwt|invalid token|not authorized|no suitable key|jwk/i.test(message)) {
     return 'Verifikasi login Google/Firebase di Supabase gagal. Pastikan Provider Firebase (Project ID: gen-lang-client-0912988546) sudah ditambahkan di Authentication → Third-Party Auth Supabase.';
