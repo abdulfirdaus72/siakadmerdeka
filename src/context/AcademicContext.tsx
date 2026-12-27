@@ -67,6 +67,17 @@ import {
   signInWithGoogle,
   signOutUser,
 } from '../lib/firebase';
+import { isSupabaseConfigured, supabase } from '../lib/supabase';
+import {
+  buildSupabaseAttemptInsert,
+  buildSupabaseQuizInsert,
+  buildSupabaseQuizUpdate,
+  formatSupabaseQuizError,
+  mapSupabaseAttemptRow,
+  mapSupabaseQuizRow,
+  type SupabaseQuizAttemptRow,
+  type SupabaseQuizRow,
+} from '../utils/supabaseQuizMapper';
 
 const BOOTSTRAP_ADMIN_EMAIL = 'abdulfirdaus72@guru.sma.belajar.id';
 
@@ -217,6 +228,9 @@ interface AcademicContextValue extends AcademicState {
   toggleQuizOpen: (id: string, isOpen: boolean) => Promise<void>;
   deleteQuiz: (id: string) => Promise<void>;
   resetQuizAttempts: (attemptIds: string[]) => Promise<number>;
+  supabaseQuizNotice: string | null;
+  legacyFirestoreQuizCount: number;
+  importLegacyFirestoreQuizzes: () => Promise<number>;
   gradeSubmission: (submissionId: string, score: number, feedback: string) => void;
   // Siswa LMS actions
   submitAssignment: (
@@ -326,6 +340,8 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [dataLoaded, setDataLoaded] = useState(false);
   const [weightDocId, setWeightDocId] = useState<string | null>(null);
   const [schoolProfileDocId, setSchoolProfileDocId] = useState<string | null>(null);
+  const [supabaseQuizNotice, setSupabaseQuizNotice] = useState<string | null>(null);
+  const [legacyFirestoreQuizCount, setLegacyFirestoreQuizCount] = useState(0);
   const [fatalError, setFatalError] = useState<Error | null>(null);
 
   if (fatalError) {
@@ -675,35 +691,7 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         (error) => reportError(error, OperationType.LIST, 'lms_assignments')
       );
 
-      const qzUnsub = onSnapshot(
-        query(collection(db, 'lms_quizzes'), where('classId', '==', studentClassId), limit(250)),
-        (snapshot) => {
-          const items: LmsQuiz[] = snapshot.docs.map((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            return {
-              id: String(raw.id ?? d.id),
-              subjectId: String(raw.subjectId ?? ''),
-              classId: String(raw.classId ?? ''),
-              tpId: String(raw.tpId ?? ''),
-              title: String(raw.title ?? ''),
-              durationMinutes: Number(raw.durationMinutes ?? 15),
-              questions: Array.isArray(raw.questions)
-                ? (raw.questions as LmsQuiz['questions'])
-                : [],
-              isPublished: Boolean(raw.isPublished),
-              isOpen: raw.isOpen === true,
-              penaltyPerViolation:
-                typeof raw.penaltyPerViolation === 'number' ? raw.penaltyPerViolation : 10,
-              createdAt: String(raw.quizCreatedAt ?? new Date().toISOString()),
-            };
-          });
-          setState((prev) => ({ ...prev, quizzes: items }));
-          setDataLoaded(true);
-        },
-        (error) => reportError(error, OperationType.LIST, 'lms_quizzes')
-      );
-
-      studentLmsUnsubs.push(matUnsub, asgUnsub, qzUnsub);
+      studentLmsUnsubs.push(matUnsub, asgUnsub);
     };
 
     const mapAcademicUserDoc = (d: Record<string, unknown>, id: string): AcademicUser => ({
@@ -919,26 +907,6 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         (assignments) => setState((prev) => ({ ...prev, assignments }))
       );
 
-      subscribeList<LmsQuiz>(
-        'lms_quizzes',
-        (d, id) => ({
-          id: String(d.id ?? id),
-          subjectId: String(d.subjectId ?? ''),
-          classId: String(d.classId ?? ''),
-          tpId: String(d.tpId ?? ''),
-          title: String(d.title ?? ''),
-          durationMinutes: Number(d.durationMinutes ?? 15),
-          questions: Array.isArray(d.questions)
-            ? (d.questions as LmsQuiz['questions'])
-            : [],
-          isPublished: Boolean(d.isPublished),
-          isOpen: d.isOpen === true,
-          penaltyPerViolation:
-            typeof d.penaltyPerViolation === 'number' ? d.penaltyPerViolation : 10,
-          createdAt: String(d.quizCreatedAt ?? new Date().toISOString()),
-        }),
-        (quizzes) => setState((prev) => ({ ...prev, quizzes }))
-      );
     }
 
     subscribeStudentScopedList<LmsSubmission>(
@@ -955,36 +923,6 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         feedback: d.feedback ? String(d.feedback) : undefined,
       }),
       (submissions) => setState((prev) => ({ ...prev, submissions }))
-    );
-
-    subscribeStudentScopedList<QuizAttempt>(
-      'quiz_attempts',
-      (d, id) => ({
-        id: String(d.id ?? id),
-        quizId: String(d.quizId ?? ''),
-        studentId: String(d.studentId ?? ''),
-        answers: (d.answers as Record<string, number>) ?? {},
-        score: Math.max(0, Math.min(100, Number.isFinite(Number(d.score)) ? Number(d.score) : 0)),
-        rawScore:
-          typeof d.rawScore === 'number' && Number.isFinite(d.rawScore)
-            ? Math.max(0, Math.min(100, d.rawScore))
-            : undefined,
-        correctCount: Math.max(0, Number.isFinite(Number(d.correctCount)) ? Number(d.correctCount) : 0),
-        totalQuestions: Math.max(1, Number.isFinite(Number(d.totalQuestions)) ? Number(d.totalQuestions) : 1),
-        violationCount:
-          typeof d.violationCount === 'number' && Number.isFinite(d.violationCount)
-            ? Math.max(0, Math.min(100, Math.floor(d.violationCount)))
-            : 0,
-        penaltyPoints:
-          typeof d.penaltyPoints === 'number' && Number.isFinite(d.penaltyPoints)
-            ? Math.max(0, Math.min(100, d.penaltyPoints))
-            : 0,
-        violationLog: Array.isArray(d.violationLog)
-          ? (d.violationLog as unknown[]).map((x) => String(x)).slice(0, 20)
-          : undefined,
-        submittedAt: String(d.submittedAt ?? ''),
-      }),
-      (quizAttempts) => setState((prev) => ({ ...prev, quizAttempts }))
     );
 
     subscribeStudentScopedList<AttendanceRecord>(
@@ -1176,6 +1114,175 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     activeLinkedChildId,
   ]);
 
+  const activeQuizScopeClassId = (() => {
+    const roleForQuery = isCloudAdmin ? 'admin' : effectiveRole;
+    if (roleForQuery === 'siswa') {
+      return state.users.find((u) => u.id === activeLinkedUserId)?.classId ?? '';
+    }
+    if (roleForQuery === 'ortu') {
+      return state.users.find((u) => u.id === activeLinkedChildId)?.classId ?? '';
+    }
+    return '';
+  })();
+
+  // Quizzes & quiz attempts live in Supabase (Option A hybrid migration).
+  // Google/Firebase Auth remains the identity provider via Third-Party Auth JWT.
+  useEffect(() => {
+    if (!authReady || !authUser || !canAccessSchoolData) {
+      setSupabaseQuizNotice(null);
+      setLegacyFirestoreQuizCount(0);
+      return;
+    }
+    if (!isSupabaseConfigured) {
+      setSupabaseQuizNotice('Konfigurasi Supabase belum tersedia.');
+      return;
+    }
+
+    const roleForQuery = isCloudAdmin ? 'admin' : effectiveRole;
+    const isStaffRole =
+      roleForQuery === 'admin' ||
+      roleForQuery === 'kepsek' ||
+      roleForQuery === 'guru' ||
+      roleForQuery === 'walikelas';
+    const scopedStudentId =
+      roleForQuery === 'ortu'
+        ? activeLinkedChildId
+        : roleForQuery === 'siswa'
+          ? activeLinkedUserId
+          : '';
+
+    let isCancelled = false;
+
+    const loadQuizzesAndAttempts = async (checkLegacyCount = false) => {
+      try {
+        let quizQuery = supabase.from('lms_quizzes').select('*').limit(250);
+        if (!isStaffRole && activeQuizScopeClassId) {
+          quizQuery = quizQuery.eq('class_id', activeQuizScopeClassId);
+        }
+
+        let attemptQuery = supabase.from('quiz_attempts').select('*').limit(1000);
+        if (!isStaffRole && scopedStudentId) {
+          attemptQuery = attemptQuery.eq('student_id', scopedStudentId);
+        }
+
+        const shouldFetchQuizzes = isStaffRole || Boolean(activeQuizScopeClassId);
+        const shouldFetchAttempts = isStaffRole || Boolean(scopedStudentId);
+
+        const [quizRes, attemptRes] = await Promise.all([
+          shouldFetchQuizzes ? quizQuery : Promise.resolve({ data: [], error: null }),
+          shouldFetchAttempts ? attemptQuery : Promise.resolve({ data: [], error: null }),
+        ]);
+
+        if (isCancelled) return;
+
+        if (quizRes.error) {
+          setSupabaseQuizNotice(formatSupabaseQuizError(quizRes.error, 'memuat'));
+          return;
+        }
+        if (attemptRes.error) {
+          setSupabaseQuizNotice(formatSupabaseQuizError(attemptRes.error, 'memuat'));
+          return;
+        }
+
+        const mappedQuizzes = ((quizRes.data ?? []) as SupabaseQuizRow[]).map(mapSupabaseQuizRow);
+        const mappedAttempts = ((attemptRes.data ?? []) as SupabaseQuizAttemptRow[]).map(
+          mapSupabaseAttemptRow
+        );
+
+        setSupabaseQuizNotice(null);
+        setState((prev) => ({
+          ...prev,
+          quizzes: mappedQuizzes,
+          quizAttempts: mappedAttempts,
+        }));
+
+        if (isStaffRole && checkLegacyCount) {
+          try {
+            const legacySnap = await getDocs(query(collection(db, 'lms_quizzes'), limit(250)));
+            if (!isCancelled) {
+              const existingIds = new Set(mappedQuizzes.map((q) => q.id));
+              const unmigrated = legacySnap.docs.filter((d) => !existingIds.has(d.id)).length;
+              setLegacyFirestoreQuizCount(unmigrated);
+            }
+          } catch {
+            if (!isCancelled) setLegacyFirestoreQuizCount(0);
+          }
+        }
+      } catch (err) {
+        if (!isCancelled) {
+          setSupabaseQuizNotice(formatSupabaseQuizError(err, 'memuat'));
+        }
+      }
+    };
+
+    void loadQuizzesAndAttempts(true);
+
+    const channel = supabase
+      .channel(`siakad-quiz-sync-${roleForQuery}-${activeQuizScopeClassId || 'all'}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'lms_quizzes' },
+        () => {
+          void loadQuizzesAndAttempts(false);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'quiz_attempts' },
+        () => {
+          void loadQuizzesAndAttempts(false);
+        }
+      )
+      .subscribe();
+
+    // Light polling fallback so Mulai/Pause always syncs cleanly on flaky mobile networks
+    const pollTimer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void loadQuizzesAndAttempts(false);
+      }
+    }, 5000);
+
+    return () => {
+      isCancelled = true;
+      window.clearInterval(pollTimer);
+      void supabase.removeChannel(channel);
+    };
+  }, [
+    authReady,
+    authUser,
+    canAccessSchoolData,
+    isCloudAdmin,
+    effectiveRole,
+    activeLinkedUserId,
+    activeLinkedChildId,
+    activeQuizScopeClassId,
+  ]);
+
+  // Keep Supabase quiz_staff emails synchronized from Firestore accounts when Admin is active
+  useEffect(() => {
+    if (!authReady || !authUser || !isCloudAdmin || !isSupabaseConfigured || allAccounts.length === 0) {
+      return;
+    }
+    const staffRows = allAccounts
+      .filter(
+        (acc) =>
+          acc.status === 'active' &&
+          acc.email &&
+          ['admin', 'kepsek', 'guru', 'walikelas'].includes(acc.role)
+      )
+      .map((acc) => ({
+        email: acc.email.trim().toLowerCase(),
+        role: acc.role,
+        updated_at: new Date().toISOString(),
+      }));
+    if (staffRows.length === 0) return;
+
+    void supabase
+      .from('quiz_staff')
+      .upsert(staffRows, { onConflict: 'email' })
+      .then(() => undefined);
+  }, [authReady, authUser, isCloudAdmin, allAccounts]);
+
   const signIn = async () => {
     setAuthLoading(true);
     setAuthError(null);
@@ -1332,8 +1439,6 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...state.materials.map((x) => doc(db, 'lms_materials', x.id)),
       ...state.assignments.map((x) => doc(db, 'lms_assignments', x.id)),
       ...state.submissions.map((x) => doc(db, 'lms_submissions', x.id)),
-      ...state.quizzes.map((x) => doc(db, 'lms_quizzes', x.id)),
-      ...state.quizAttempts.map((x) => doc(db, 'quiz_attempts', x.id)),
       ...state.attendances.map((x) => doc(db, 'attendances', x.id)),
       ...state.notifications.map((x) => doc(db, 'parent_notifications', x.id)),
       ...state.grades.map((x) => doc(db, 'grades', x.id)),
@@ -2218,27 +2323,27 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const addQuiz = (quiz: Omit<LmsQuiz, 'id' | 'createdAt'>) => {
     const ownerUid = requireOwnerUid();
     const id = makeDocId('qz');
+    const row = buildSupabaseQuizInsert(quiz, id, ownerUid);
 
     void (async () => {
       try {
-        await setDoc(doc(db, 'lms_quizzes', id), {
-          id,
-          subjectId: clampText(quiz.subjectId, 128),
-          classId: clampText(quiz.classId, 128),
-          tpId: clampText(quiz.tpId, 128),
-          title: clampText(quiz.title, 200),
-          durationMinutes: Math.max(1, Math.min(180, quiz.durationMinutes)),
-          questions: quiz.questions.slice(0, 100),
-          isPublished: Boolean(quiz.isPublished),
-          isOpen: Boolean(quiz.isOpen),
-          penaltyPerViolation: Math.max(0, Math.min(50, Math.round(quiz.penaltyPerViolation ?? 10))),
-          quizCreatedAt: new Date().toISOString(),
-          ownerUid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        const { data, error } = await supabase
+          .from('lms_quizzes')
+          .insert(row)
+          .select('*')
+          .single();
+        if (error) {
+          setSupabaseQuizNotice(formatSupabaseQuizError(error, 'menyimpan'));
+          return;
+        }
+        const saved = mapSupabaseQuizRow((data ?? row) as SupabaseQuizRow);
+        setSupabaseQuizNotice(null);
+        setState((prev) => ({
+          ...prev,
+          quizzes: [...prev.quizzes.filter((q) => q.id !== saved.id), saved],
+        }));
       } catch (err) {
-        reportError(err, OperationType.CREATE, `lms_quizzes/${id}`);
+        setSupabaseQuizNotice(formatSupabaseQuizError(err, 'menyimpan'));
       }
     })();
   };
@@ -2266,33 +2371,24 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!patch.questions || patch.questions.length === 0) {
       throw new Error('Kuis harus memiliki minimal 1 butir soal.');
     }
-    try {
-      const updatePayload: Record<string, unknown> = {
-        title: cleanTitle,
-        tpId: clampText(patch.tpId, 128),
-        durationMinutes: Math.max(1, Math.min(180, Math.round(patch.durationMinutes || 15))),
-        isPublished: Boolean(patch.isPublished),
-        questions: patch.questions.slice(0, 100),
-        updatedAt: serverTimestamp(),
-      };
-      if (patch.isOpen !== undefined) {
-        updatePayload.isOpen = Boolean(patch.isOpen);
-      }
-      if (patch.penaltyPerViolation !== undefined) {
-        updatePayload.penaltyPerViolation = Math.max(
-          0,
-          Math.min(50, Math.round(patch.penaltyPerViolation))
-        );
-      }
-      await updateDoc(doc(db, 'lms_quizzes', cleanId), updatePayload);
-    } catch (err) {
-      console.error('Firestore Update Quiz Error:', {
-        operationType: OperationType.UPDATE,
-        path: `lms_quizzes/${cleanId}`,
-        error: err instanceof Error ? err.message : String(err),
-      });
-      throw new Error(formatLmsItemError(err, 'kuis', 'memperbarui'));
+    const payload = buildSupabaseQuizUpdate({ ...patch, title: cleanTitle });
+    const { data, error } = await supabase
+      .from('lms_quizzes')
+      .update(payload)
+      .eq('id', cleanId)
+      .select('*')
+      .single();
+    if (error) {
+      const msg = formatSupabaseQuizError(error, 'memperbarui');
+      setSupabaseQuizNotice(msg);
+      throw new Error(msg);
     }
+    const saved = mapSupabaseQuizRow(data as SupabaseQuizRow);
+    setSupabaseQuizNotice(null);
+    setState((prev) => ({
+      ...prev,
+      quizzes: prev.quizzes.map((q) => (q.id === saved.id ? saved : q)),
+    }));
   };
 
   const toggleQuizOpen = async (id: string, isOpen: boolean): Promise<void> => {
@@ -2301,23 +2397,30 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const cleanId = clampText(id, 128);
     if (!cleanId) return;
-    try {
-      const payload: Record<string, unknown> = {
-        isOpen: Boolean(isOpen),
-        updatedAt: serverTimestamp(),
-      };
-      if (isOpen) {
-        payload.isPublished = true;
-      }
-      await updateDoc(doc(db, 'lms_quizzes', cleanId), payload);
-    } catch (err) {
-      console.error('Firestore Toggle Quiz Open Error:', {
-        operationType: OperationType.UPDATE,
-        path: `lms_quizzes/${cleanId}`,
-        error: err instanceof Error ? err.message : String(err),
-      });
-      throw new Error(formatLmsItemError(err, 'kuis', isOpen ? 'membuka' : 'menjeda'));
+    const payload: Partial<SupabaseQuizRow> = {
+      is_open: Boolean(isOpen),
+      updated_at: new Date().toISOString(),
+    };
+    if (isOpen) {
+      payload.is_published = true;
     }
+    const { data, error } = await supabase
+      .from('lms_quizzes')
+      .update(payload)
+      .eq('id', cleanId)
+      .select('*')
+      .single();
+    if (error) {
+      const msg = formatSupabaseQuizError(error, 'memperbarui');
+      setSupabaseQuizNotice(msg);
+      throw new Error(msg);
+    }
+    const saved = mapSupabaseQuizRow(data as SupabaseQuizRow);
+    setSupabaseQuizNotice(null);
+    setState((prev) => ({
+      ...prev,
+      quizzes: prev.quizzes.map((q) => (q.id === saved.id ? saved : q)),
+    }));
   };
 
   const resetQuizAttempts = async (attemptIds: string[]): Promise<number> => {
@@ -2328,23 +2431,19 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       new Set(attemptIds.map((id) => id.trim()).filter((id) => id.length > 0 && id.length <= 128))
     );
     if (cleanIds.length === 0) return 0;
-    try {
-      for (let i = 0; i < cleanIds.length; i += 200) {
-        const batch = writeBatch(db);
-        cleanIds.slice(i, i + 200).forEach((attId) => {
-          batch.delete(doc(db, 'quiz_attempts', attId));
-        });
-        await batch.commit();
-      }
-      return cleanIds.length;
-    } catch (err) {
-      console.error('Firestore Reset Quiz Attempts Error:', {
-        operationType: OperationType.DELETE,
-        path: 'quiz_attempts',
-        error: err instanceof Error ? err.message : String(err),
-      });
-      throw new Error('Gagal mereset hasil kuis siswa. Pastikan Anda memiliki akses Guru atau Admin.');
+    const { error } = await supabase.from('quiz_attempts').delete().in('id', cleanIds);
+    if (error) {
+      const msg = formatSupabaseQuizError(error, 'mereset');
+      setSupabaseQuizNotice(msg);
+      throw new Error(msg);
     }
+    const idSet = new Set(cleanIds);
+    setSupabaseQuizNotice(null);
+    setState((prev) => ({
+      ...prev,
+      quizAttempts: prev.quizAttempts.filter((qa) => !idSet.has(qa.id)),
+    }));
+    return cleanIds.length;
   };
 
   const deleteQuiz = async (id: string): Promise<void> => {
@@ -2353,27 +2452,118 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const cleanId = clampText(id, 128);
     if (!cleanId) return;
-    const relatedAttemptIds = state.quizAttempts
-      .filter((qa) => qa.quizId === cleanId)
-      .map((qa) => qa.id);
-    try {
-      const refs = [
-        ...relatedAttemptIds.map((attId) => doc(db, 'quiz_attempts', attId)),
-        doc(db, 'lms_quizzes', cleanId),
-      ];
-      for (let i = 0; i < refs.length; i += 200) {
-        const batch = writeBatch(db);
-        refs.slice(i, i + 200).forEach((ref) => batch.delete(ref));
-        await batch.commit();
-      }
-    } catch (err) {
-      console.error('Firestore Delete Quiz Error:', {
-        operationType: OperationType.DELETE,
-        path: `lms_quizzes/${cleanId}`,
-        error: err instanceof Error ? err.message : String(err),
-      });
-      throw new Error(formatLmsItemError(err, 'kuis', 'menghapus'));
+    const { error } = await supabase.from('lms_quizzes').delete().eq('id', cleanId);
+    if (error) {
+      const msg = formatSupabaseQuizError(error, 'menghapus');
+      setSupabaseQuizNotice(msg);
+      throw new Error(msg);
     }
+    setSupabaseQuizNotice(null);
+    setState((prev) => ({
+      ...prev,
+      quizzes: prev.quizzes.filter((q) => q.id !== cleanId),
+      quizAttempts: prev.quizAttempts.filter((qa) => qa.quizId !== cleanId),
+    }));
+  };
+
+  const importLegacyFirestoreQuizzes = async (): Promise<number> => {
+    const ownerUid = requireOwnerUid();
+    const legacyQuizSnap = await getDocs(query(collection(db, 'lms_quizzes'), limit(250)));
+    if (legacyQuizSnap.empty) {
+      setLegacyFirestoreQuizCount(0);
+      return 0;
+    }
+
+    const quizRows = legacyQuizSnap.docs.map((d) => {
+      const raw = d.data() as Record<string, unknown>;
+      return buildSupabaseQuizInsert(
+        {
+          subjectId: String(raw.subjectId ?? ''),
+          classId: String(raw.classId ?? ''),
+          tpId: String(raw.tpId ?? ''),
+          title: String(raw.title ?? 'Kuis'),
+          durationMinutes: Number(raw.durationMinutes ?? 15),
+          questions: Array.isArray(raw.questions)
+            ? (raw.questions as LmsQuiz['questions'])
+            : [],
+          isPublished: Boolean(raw.isPublished),
+          isOpen: raw.isOpen === true,
+          penaltyPerViolation:
+            typeof raw.penaltyPerViolation === 'number' ? raw.penaltyPerViolation : 10,
+          createdAt: String(raw.quizCreatedAt ?? new Date().toISOString()),
+        },
+        String(raw.id ?? d.id),
+        ownerUid
+      );
+    });
+
+    const { error: qErr } = await supabase
+      .from('lms_quizzes')
+      .upsert(quizRows, { onConflict: 'id', ignoreDuplicates: true });
+    if (qErr) {
+      const msg = formatSupabaseQuizError(qErr, 'menyimpan');
+      setSupabaseQuizNotice(msg);
+      throw new Error(msg);
+    }
+
+    // Copy any legacy quiz attempts that already exist in Firestore (ignore duplicates safely)
+    try {
+      const legacyAttSnap = await getDocs(query(collection(db, 'quiz_attempts'), limit(1000)));
+      if (!legacyAttSnap.empty) {
+        const validQuizIds = new Set(quizRows.map((q) => q.id));
+        const attRows = legacyAttSnap.docs
+          .map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            const qId = String(raw.quizId ?? '');
+            if (!validQuizIds.has(qId)) return null;
+            return buildSupabaseAttemptInsert(
+              {
+                id: String(raw.id ?? d.id),
+                quizId: qId,
+                studentId: String(raw.studentId ?? ''),
+                answers: (raw.answers as Record<string, number>) ?? {},
+                score: Number(raw.score ?? 0),
+                rawScore: typeof raw.rawScore === 'number' ? raw.rawScore : undefined,
+                correctCount: Number(raw.correctCount ?? 0),
+                totalQuestions: Number(raw.totalQuestions ?? 1),
+                violationCount:
+                  typeof raw.violationCount === 'number' ? raw.violationCount : 0,
+                penaltyPoints:
+                  typeof raw.penaltyPoints === 'number' ? raw.penaltyPoints : 0,
+                violationLog: Array.isArray(raw.violationLog)
+                  ? (raw.violationLog as unknown[]).map(String)
+                  : undefined,
+                submittedAt: String(raw.submittedAt ?? new Date().toISOString()),
+              },
+              String(raw.ownerUid ?? ownerUid)
+            );
+          })
+          .filter((x): x is SupabaseQuizAttemptRow => x !== null);
+
+        if (attRows.length > 0) {
+          await supabase
+            .from('quiz_attempts')
+            .upsert(attRows, { onConflict: 'quiz_id,student_id', ignoreDuplicates: true });
+        }
+      }
+    } catch {
+      // Legacy attempts copy is best-effort
+    }
+
+    const [freshQ, freshA] = await Promise.all([
+      supabase.from('lms_quizzes').select('*').limit(250),
+      supabase.from('quiz_attempts').select('*').limit(1000),
+    ]);
+    if (!freshQ.error && !freshA.error) {
+      setState((prev) => ({
+        ...prev,
+        quizzes: ((freshQ.data ?? []) as SupabaseQuizRow[]).map(mapSupabaseQuizRow),
+        quizAttempts: ((freshA.data ?? []) as SupabaseQuizAttemptRow[]).map(mapSupabaseAttemptRow),
+      }));
+    }
+    setSupabaseQuizNotice(null);
+    setLegacyFirestoreQuizCount(0);
+    return quizRows.length;
   };
 
   const gradeSubmission = (submissionId: string, score: number, feedback: string) => {
@@ -2501,126 +2691,37 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       submittedAt,
     };
 
-    const docData: Record<string, unknown> = {
-      id,
-      quizId: safeQuizId,
-      studentId: effectiveStudentId,
-      answers: safeAnswers,
-      score: safeScore,
-      rawScore: safeRawScore,
-      correctCount: safeCorrectCount,
-      totalQuestions: safeTotalQuestions,
-      violationCount: result.violationCount,
-      penaltyPoints: safePenaltyPoints,
-      submittedAt,
-      ownerUid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    if (safeLog.length > 0) {
-      docData.violationLog = safeLog;
-    }
+    const row = buildSupabaseAttemptInsert(attempt, ownerUid);
+    const { data, error } = await supabase
+      .from('quiz_attempts')
+      .insert(row)
+      .select('*')
+      .single();
 
-    const baseDocData: Record<string, unknown> = {
-      id,
-      quizId: safeQuizId,
-      studentId: effectiveStudentId,
-      answers: safeAnswers,
-      score: safeScore,
-      correctCount: safeCorrectCount,
-      totalQuestions: safeTotalQuestions,
-      submittedAt,
-      ownerUid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-
-    try {
-      await setDoc(doc(db, 'quiz_attempts', id), docData);
-      return attempt;
-    } catch (fullErr) {
-      const fullCode =
-        fullErr && typeof fullErr === 'object' && 'code' in fullErr
-          ? String((fullErr as { code?: unknown }).code ?? 'unknown')
-          : 'unknown';
-
-      // Fallback to legacy 11-field schema only if extended violation fields are rejected by rules
-      if (fullCode === 'permission-denied') {
-        try {
-          await setDoc(doc(db, 'quiz_attempts', id), baseDocData);
-          console.warn(
-            'quiz_attempts saved using base 11-field schema (extended violation fields rejected by active Firestore rules).',
-            { path: `quiz_attempts/${id}`, score: safeScore, violations: result.violationCount }
-          );
-          return attempt;
-        } catch (baseErr) {
-          const baseCode =
-            baseErr && typeof baseErr === 'object' && 'code' in baseErr
-              ? String((baseErr as { code?: unknown }).code ?? 'unknown')
-              : 'unknown';
-
-          let quizExists = 'err';
-          let acctDiag = 'err';
-          try {
-            const qSnap = await getDoc(doc(db, 'lms_quizzes', safeQuizId));
-            quizExists = qSnap.exists() ? '1' : '0';
-          } catch {
-            quizExists = 'denied';
-          }
-          try {
-            const aSnap = await getDoc(doc(db, 'accounts', ownerUid));
-            if (aSnap.exists()) {
-              const ad = aSnap.data() as Record<string, unknown>;
-              const aRole = String(ad.role ?? 'none');
-              const aStatus = ad.status === undefined ? 'missing' : String(ad.status);
-              const aLinked = String(ad.linkedUserId ?? '');
-              acctDiag = `${aRole}/${aStatus}/${aLinked === effectiveStudentId ? 'match' : 'diff'}`;
-            } else {
-              acctDiag = 'missing';
-            }
-          } catch {
-            acctDiag = 'denied';
-          }
-
-          const idRegex = /^[a-zA-Z0-9_-]{1,128}$/;
-          const sampleKey = Object.keys(safeAnswers)[0] ?? '';
-          const diag = [
-            `full=${fullCode}`,
-            `base=${baseCode}`,
-            `acct=${acctDiag}`,
-            `quizDb=${quizExists}`,
-            `qOk=${idRegex.test(safeQuizId) ? 1 : 0}`,
-            `sOk=${idRegex.test(effectiveStudentId) ? 1 : 0}`,
-            `uOk=${idRegex.test(ownerUid) ? 1 : 0}`,
-            `kLen=${sampleKey.length}`,
-            `ans=${Object.keys(safeAnswers).length}`,
-            `qTot=${safeTotalQuestions}`,
-            `sc=${safeScore}`,
-          ].join(' ');
-          console.error('Firestore Submit Quiz Error:', {
-            operationType: OperationType.CREATE,
-            path: `quiz_attempts/${id}`,
-            diag,
-            fullError: fullErr instanceof Error ? fullErr.message : String(fullErr),
-            baseError: baseErr instanceof Error ? baseErr.message : String(baseErr),
-          });
-          throw new Error(
-            `Gagal menyimpan hasil kuis ke database. Jawaban Anda masih tersimpan di layar ini—laporkan kode berikut ke guru/admin: ${diag}`
-          );
-        }
-      }
-
-      const diag = `code=${fullCode} ans=${Object.keys(safeAnswers).length} qTot=${safeTotalQuestions} sc=${safeScore}`;
-      console.error('Firestore Submit Quiz Error:', {
-        operationType: OperationType.CREATE,
+    if (error) {
+      const msg = formatSupabaseQuizError(error, 'mengirim');
+      console.error('Supabase Submit Quiz Error:', {
+        code: error.code,
+        message: error.message,
         path: `quiz_attempts/${id}`,
-        diag,
-        error: fullErr instanceof Error ? fullErr.message : String(fullErr),
       });
       throw new Error(
-        `Gagal menyimpan hasil kuis ke database. Jawaban Anda masih tersimpan di layar ini—silakan coba kirim ulang (${diag}).`
+        `${msg} (Jawaban Anda masih tersimpan di layar ini—silakan coba kirim ulang.)`
       );
     }
+
+    const saved = mapSupabaseAttemptRow((data ?? row) as SupabaseQuizAttemptRow);
+    setSupabaseQuizNotice(null);
+    setState((prev) => ({
+      ...prev,
+      quizAttempts: [
+        ...prev.quizAttempts.filter(
+          (qa) => !(qa.quizId === saved.quizId && qa.studentId === saved.studentId)
+        ),
+        saved,
+      ],
+    }));
+    return saved;
   };
 
   const saveAttendanceBatch = (
@@ -2994,6 +3095,9 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         toggleQuizOpen,
         deleteQuiz,
         resetQuizAttempts,
+        supabaseQuizNotice,
+        legacyFirestoreQuizCount,
+        importLegacyFirestoreQuizzes,
         gradeSubmission,
         submitAssignment,
         submitQuizAttempt,

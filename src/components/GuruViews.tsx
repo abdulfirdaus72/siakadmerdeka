@@ -83,11 +83,15 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
     toggleQuizOpen,
     deleteQuiz,
     resetQuizAttempts,
+    supabaseQuizNotice,
+    legacyFirestoreQuizCount,
+    importLegacyFirestoreQuizzes,
     gradeSubmission,
     saveAttendanceBatch,
     deleteAttendancesBatch,
     updateStudentGrade,
   } = useAcademic();
+  const [importingLegacyQuizzes, setImportingLegacyQuizzes] = useState(false);
 
   const teacherSubjects = subjects.filter((s) => s.teacherId === activeUser.id);
   const [selectedSubjectId, setSelectedSubjectId] = useState(
@@ -2004,6 +2008,37 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
 
         {lmsSubTab === 'kuis' && (
           <div className="space-y-3">
+            {supabaseQuizNotice && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+                {supabaseQuizNotice}
+              </div>
+            )}
+            {legacyFirestoreQuizCount > 0 && !supabaseQuizNotice && (
+              <div className="flex flex-col gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs font-medium text-blue-900">
+                  Ditemukan <span className="font-mono font-bold">{legacyFirestoreQuizCount}</span> kuis lama di database sebelumnya yang belum disalin ke Supabase.
+                </p>
+                <button
+                  type="button"
+                  disabled={importingLegacyQuizzes}
+                  onClick={async () => {
+                    setImportingLegacyQuizzes(true);
+                    setFormError(null);
+                    try {
+                      const count = await importLegacyFirestoreQuizzes();
+                      showToast(`${count} kuis lama berhasil disalin ke Supabase.`);
+                    } catch (err) {
+                      setFormError(err instanceof Error ? err.message : 'Gagal menyalin kuis lama.');
+                    } finally {
+                      setImportingLegacyQuizzes(false);
+                    }
+                  }}
+                  className="min-h-[38px] shrink-0 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                >
+                  {importingLegacyQuizzes ? 'Menyalin...' : `Salin ${legacyFirestoreQuizCount} Kuis Lama`}
+                </button>
+              </div>
+            )}
             {classQuizzes.length === 0 ? (
               <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
                 Belum ada kuis online untuk kelas dan mapel ini.

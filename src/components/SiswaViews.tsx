@@ -35,6 +35,7 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
     attendances,
     submitAssignment,
     submitQuizAttempt,
+    supabaseQuizNotice,
   } = useAcademic();
 
   const studentClass = classes.find((c) => c.id === activeUser.classId);
@@ -761,6 +762,11 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
 
         {lmsSection === 'kuis' && (
           <div className="space-y-3">
+            {supabaseQuizNotice && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+                {supabaseQuizNotice}
+              </div>
+            )}
             {filteredQuizzes.length === 0 ? (
               <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
                 Belum ada kuis online tersedia untuk kelas ini.
