@@ -62,7 +62,10 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
   const [violationCount, setViolationCount] = useState(0);
   const [violationLog, setViolationLog] = useState<string[]>([]);
   const [violationAlert, setViolationAlert] = useState<string | null>(null);
+  const [submittingQuiz, setSubmittingQuiz] = useState(false);
+  const [quizSubmitError, setQuizSubmitError] = useState<string | null>(null);
   const lastViolationAtRef = useRef(0);
+  const autoSubmittedRef = useRef(false);
   const quizAnswersRef = useRef<Record<string, number>>({});
   const violationCountRef = useRef(0);
   const violationLogRef = useRef<string[]>([]);
@@ -83,27 +86,47 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
   const isActiveQuizPaused = Boolean(liveActiveQuiz && !liveActiveQuiz.isOpen);
 
   useEffect(() => {
-    if (!activeQuiz || isActiveQuizPaused) return;
+    if (!activeQuiz || isActiveQuizPaused || submittingQuiz) return;
     if (secondsLeft <= 0) {
-      const attempt = submitQuizAttempt(activeQuiz.id, activeUser.id, quizAnswersRef.current, {
-        violationCount: violationCountRef.current,
-        violationLog: violationLogRef.current,
-      });
-      setActiveQuiz(null);
-      setToast(
-        `Waktu habis! Kuis otomatis dinilai: Skor ${attempt.score} (${attempt.correctCount}/${attempt.totalQuestions} benar${
-          (attempt.penaltyPoints ?? 0) > 0
-            ? `, dikurangi ${attempt.penaltyPoints} poin karena ${attempt.violationCount} pelanggaran`
-            : ''
-        }).`
-      );
+      if (autoSubmittedRef.current) return;
+      autoSubmittedRef.current = true;
+      void (async () => {
+        setSubmittingQuiz(true);
+        setQuizSubmitError(null);
+        try {
+          const attempt = await submitQuizAttempt(
+            activeQuiz.id,
+            activeUser.id,
+            quizAnswersRef.current,
+            {
+              violationCount: violationCountRef.current,
+              violationLog: violationLogRef.current,
+            }
+          );
+          setActiveQuiz(null);
+          setViolationAlert(null);
+          setToast(
+            `Waktu habis! Kuis otomatis dinilai: Skor ${Math.max(0, attempt.score)} (${attempt.correctCount}/${attempt.totalQuestions} benar${
+              (attempt.penaltyPoints ?? 0) > 0
+                ? `, dikurangi ${attempt.penaltyPoints} poin karena ${attempt.violationCount} pelanggaran`
+                : ''
+            }).`
+          );
+        } catch (err) {
+          setQuizSubmitError(
+            err instanceof Error ? err.message : 'Gagal menyimpan hasil kuis otomatis.'
+          );
+        } finally {
+          setSubmittingQuiz(false);
+        }
+      })();
       return;
     }
     const timer = setInterval(() => {
       setSecondsLeft((prev) => Math.max(0, prev - 1));
     }, 1000);
     return () => clearInterval(timer);
-  }, [activeQuiz, secondsLeft, isActiveQuizPaused]);
+  }, [activeQuiz, secondsLeft, isActiveQuizPaused, submittingQuiz]);
 
   // Anti-cheat focus monitoring (tab switch / minimize / window blur)
   useEffect(() => {
@@ -176,13 +199,16 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
     violationCountRef.current = 0;
     violationLogRef.current = [];
     setViolationAlert(null);
+    setQuizSubmitError(null);
+    setSubmittingQuiz(false);
+    autoSubmittedRef.current = false;
     lastViolationAtRef.current = Date.now();
     setSecondsLeft(quiz.durationMinutes * 60);
     setActiveQuiz(quiz);
   };
 
-  const finishQuiz = () => {
-    if (!activeQuiz || isActiveQuizPaused) return;
+  const finishQuiz = async () => {
+    if (!activeQuiz || isActiveQuizPaused || submittingQuiz) return;
     const alreadyDone = quizAttempts.some(
       (qa) => qa.quizId === activeQuiz.id && qa.studentId === activeUser.id
     );
@@ -190,20 +216,35 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
       setActiveQuiz(null);
       return;
     }
-    const attempt = submitQuizAttempt(activeQuiz.id, activeUser.id, quizAnswersRef.current, {
-      violationCount: violationCountRef.current,
-      violationLog: violationLogRef.current,
-    });
-    setActiveQuiz(null);
-    setViolationAlert(null);
-    setToast(
-      `Kuis selesai! Skor akhir: ${attempt.score} (${attempt.correctCount}/${attempt.totalQuestions} benar${
-        (attempt.penaltyPoints ?? 0) > 0
-          ? `, skor awal ${attempt.rawScore} dikurangi ${attempt.penaltyPoints} poin dari ${attempt.violationCount} pelanggaran`
-          : ''
-      }).`
-    );
-    setTimeout(() => setToast(null), 6000);
+    setSubmittingQuiz(true);
+    setQuizSubmitError(null);
+    try {
+      const attempt = await submitQuizAttempt(
+        activeQuiz.id,
+        activeUser.id,
+        quizAnswersRef.current,
+        {
+          violationCount: violationCountRef.current,
+          violationLog: violationLogRef.current,
+        }
+      );
+      setActiveQuiz(null);
+      setViolationAlert(null);
+      setToast(
+        `Kuis selesai! Skor akhir: ${Math.max(0, attempt.score)} (${attempt.correctCount}/${attempt.totalQuestions} benar${
+          (attempt.penaltyPoints ?? 0) > 0
+            ? `, skor awal ${attempt.rawScore} dikurangi ${attempt.penaltyPoints} poin dari ${attempt.violationCount} pelanggaran`
+            : ''
+        }).`
+      );
+      setTimeout(() => setToast(null), 6000);
+    } catch (err) {
+      setQuizSubmitError(
+        err instanceof Error ? err.message : 'Gagal menyimpan hasil kuis ke database.'
+      );
+    } finally {
+      setSubmittingQuiz(false);
+    }
   };
 
   const formatTimer = (totalSec: number) => {
@@ -452,6 +493,12 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
             ))}
           </div>
 
+          {quizSubmitError && (
+            <div className="rounded-xl border border-red-300 bg-red-50 px-4 py-3 text-xs leading-relaxed text-red-900 break-words">
+              {quizSubmitError}
+            </div>
+          )}
+
           <div className="flex items-center justify-between rounded-2xl border border-slate-200 bg-white p-4">
             <span className="text-xs text-slate-600">
               Terjawab:{' '}
@@ -462,12 +509,12 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
             </span>
             <button
               type="button"
-              disabled={isActiveQuizPaused}
-              onClick={finishQuiz}
+              disabled={isActiveQuizPaused || submittingQuiz}
+              onClick={() => void finishQuiz()}
               className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700 disabled:opacity-50"
             >
               <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
-              <span>Kirim & Nilai Otomatis</span>
+              <span>{submittingQuiz ? 'Menyimpan...' : 'Kirim & Nilai Otomatis'}</span>
             </button>
           </div>
         </div>

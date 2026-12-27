@@ -230,7 +230,7 @@ interface AcademicContextValue extends AcademicState {
     studentId: string,
     answers: Record<string, number>,
     violationInfo?: { violationCount: number; violationLog: string[] }
-  ) => QuizAttempt;
+  ) => Promise<QuizAttempt>;
   // Presensi actions (auto-notifies parents for S/I/A)
   saveAttendanceBatch: (
     date: string,
@@ -2429,13 +2429,14 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     })();
   };
 
-  const submitQuizAttempt = (
+  const submitQuizAttempt = async (
     quizId: string,
     studentId: string,
     answers: Record<string, number>,
     violationInfo?: { violationCount: number; violationLog: string[] }
-  ): QuizAttempt => {
+  ): Promise<QuizAttempt> => {
     const ownerUid = requireOwnerUid();
+    const safeQuizId = clampText(quizId, 128);
     const effectiveStudentId = clampText(
       !isCloudAdmin && activeLinkedUserId ? activeLinkedUserId : studentId,
       128
@@ -2487,7 +2488,7 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const submittedAt = new Date().toISOString();
     const attempt: QuizAttempt = {
       id,
-      quizId,
+      quizId: safeQuizId,
       studentId: effectiveStudentId,
       answers: safeAnswers,
       score: safeScore,
@@ -2500,34 +2501,62 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       submittedAt,
     };
 
-    void (async () => {
-      try {
-        const docData: Record<string, unknown> = {
-          id,
-          quizId: clampText(quizId, 128),
-          studentId: effectiveStudentId,
-          answers: safeAnswers,
-          score: safeScore,
-          rawScore: safeRawScore,
-          correctCount: safeCorrectCount,
-          totalQuestions: safeTotalQuestions,
-          violationCount: result.violationCount,
-          penaltyPoints: safePenaltyPoints,
-          submittedAt,
-          ownerUid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        };
-        if (safeLog.length > 0) {
-          docData.violationLog = safeLog;
-        }
-        await setDoc(doc(db, 'quiz_attempts', id), docData);
-      } catch (err) {
-        reportError(err, OperationType.CREATE, `quiz_attempts/${id}`);
-      }
-    })();
+    const docData: Record<string, unknown> = {
+      id,
+      quizId: safeQuizId,
+      studentId: effectiveStudentId,
+      answers: safeAnswers,
+      score: safeScore,
+      rawScore: safeRawScore,
+      correctCount: safeCorrectCount,
+      totalQuestions: safeTotalQuestions,
+      violationCount: result.violationCount,
+      penaltyPoints: safePenaltyPoints,
+      submittedAt,
+      ownerUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (safeLog.length > 0) {
+      docData.violationLog = safeLog;
+    }
 
-    return attempt;
+    try {
+      await setDoc(doc(db, 'quiz_attempts', id), docData);
+      return attempt;
+    } catch (err) {
+      const idRegex = /^[a-zA-Z0-9_-]{1,128}$/;
+      const errCode =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code ?? 'unknown')
+          : 'unknown';
+      const diag = [
+        `code=${errCode}`,
+        `role=${currentAccount?.role ?? 'none'}`,
+        `status=${currentAccount?.status ?? 'none'}`,
+        `linked=${effectiveStudentId === activeLinkedUserId ? 'match' : 'diff'}`,
+        `qOk=${idRegex.test(safeQuizId) ? 1 : 0}`,
+        `sOk=${idRegex.test(effectiveStudentId) ? 1 : 0}`,
+        `uOk=${idRegex.test(ownerUid) ? 1 : 0}`,
+        `quizFound=${quiz ? 1 : 0}`,
+        `ans=${Object.keys(safeAnswers).length}`,
+        `qTot=${safeTotalQuestions}`,
+        `sc=${safeScore}`,
+        `raw=${safeRawScore}`,
+        `v=${result.violationCount}`,
+        `pen=${safePenaltyPoints}`,
+        `log=${safeLog.length}`,
+      ].join(' ');
+      console.error('Firestore Submit Quiz Error:', {
+        operationType: OperationType.CREATE,
+        path: `quiz_attempts/${id}`,
+        diag,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw new Error(
+        `Gagal menyimpan hasil kuis ke database. Jawaban Anda masih tersimpan di layar ini—silakan coba kirim ulang atau laporkan kode berikut ke guru/admin: ${diag}`
+      );
+    }
   };
 
   const saveAttendanceBatch = (
