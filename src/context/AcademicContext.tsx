@@ -2521,40 +2521,104 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       docData.violationLog = safeLog;
     }
 
+    const baseDocData: Record<string, unknown> = {
+      id,
+      quizId: safeQuizId,
+      studentId: effectiveStudentId,
+      answers: safeAnswers,
+      score: safeScore,
+      correctCount: safeCorrectCount,
+      totalQuestions: safeTotalQuestions,
+      submittedAt,
+      ownerUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
     try {
       await setDoc(doc(db, 'quiz_attempts', id), docData);
       return attempt;
-    } catch (err) {
-      const idRegex = /^[a-zA-Z0-9_-]{1,128}$/;
-      const errCode =
-        err && typeof err === 'object' && 'code' in err
-          ? String((err as { code?: unknown }).code ?? 'unknown')
+    } catch (fullErr) {
+      const fullCode =
+        fullErr && typeof fullErr === 'object' && 'code' in fullErr
+          ? String((fullErr as { code?: unknown }).code ?? 'unknown')
           : 'unknown';
-      const diag = [
-        `code=${errCode}`,
-        `role=${currentAccount?.role ?? 'none'}`,
-        `status=${currentAccount?.status ?? 'none'}`,
-        `linked=${effectiveStudentId === activeLinkedUserId ? 'match' : 'diff'}`,
-        `qOk=${idRegex.test(safeQuizId) ? 1 : 0}`,
-        `sOk=${idRegex.test(effectiveStudentId) ? 1 : 0}`,
-        `uOk=${idRegex.test(ownerUid) ? 1 : 0}`,
-        `quizFound=${quiz ? 1 : 0}`,
-        `ans=${Object.keys(safeAnswers).length}`,
-        `qTot=${safeTotalQuestions}`,
-        `sc=${safeScore}`,
-        `raw=${safeRawScore}`,
-        `v=${result.violationCount}`,
-        `pen=${safePenaltyPoints}`,
-        `log=${safeLog.length}`,
-      ].join(' ');
+
+      // Fallback to legacy 11-field schema only if extended violation fields are rejected by rules
+      if (fullCode === 'permission-denied') {
+        try {
+          await setDoc(doc(db, 'quiz_attempts', id), baseDocData);
+          console.warn(
+            'quiz_attempts saved using base 11-field schema (extended violation fields rejected by active Firestore rules).',
+            { path: `quiz_attempts/${id}`, score: safeScore, violations: result.violationCount }
+          );
+          return attempt;
+        } catch (baseErr) {
+          const baseCode =
+            baseErr && typeof baseErr === 'object' && 'code' in baseErr
+              ? String((baseErr as { code?: unknown }).code ?? 'unknown')
+              : 'unknown';
+
+          let quizExists = 'err';
+          let acctDiag = 'err';
+          try {
+            const qSnap = await getDoc(doc(db, 'lms_quizzes', safeQuizId));
+            quizExists = qSnap.exists() ? '1' : '0';
+          } catch {
+            quizExists = 'denied';
+          }
+          try {
+            const aSnap = await getDoc(doc(db, 'accounts', ownerUid));
+            if (aSnap.exists()) {
+              const ad = aSnap.data() as Record<string, unknown>;
+              const aRole = String(ad.role ?? 'none');
+              const aStatus = ad.status === undefined ? 'missing' : String(ad.status);
+              const aLinked = String(ad.linkedUserId ?? '');
+              acctDiag = `${aRole}/${aStatus}/${aLinked === effectiveStudentId ? 'match' : 'diff'}`;
+            } else {
+              acctDiag = 'missing';
+            }
+          } catch {
+            acctDiag = 'denied';
+          }
+
+          const idRegex = /^[a-zA-Z0-9_-]{1,128}$/;
+          const sampleKey = Object.keys(safeAnswers)[0] ?? '';
+          const diag = [
+            `full=${fullCode}`,
+            `base=${baseCode}`,
+            `acct=${acctDiag}`,
+            `quizDb=${quizExists}`,
+            `qOk=${idRegex.test(safeQuizId) ? 1 : 0}`,
+            `sOk=${idRegex.test(effectiveStudentId) ? 1 : 0}`,
+            `uOk=${idRegex.test(ownerUid) ? 1 : 0}`,
+            `kLen=${sampleKey.length}`,
+            `ans=${Object.keys(safeAnswers).length}`,
+            `qTot=${safeTotalQuestions}`,
+            `sc=${safeScore}`,
+          ].join(' ');
+          console.error('Firestore Submit Quiz Error:', {
+            operationType: OperationType.CREATE,
+            path: `quiz_attempts/${id}`,
+            diag,
+            fullError: fullErr instanceof Error ? fullErr.message : String(fullErr),
+            baseError: baseErr instanceof Error ? baseErr.message : String(baseErr),
+          });
+          throw new Error(
+            `Gagal menyimpan hasil kuis ke database. Jawaban Anda masih tersimpan di layar ini—laporkan kode berikut ke guru/admin: ${diag}`
+          );
+        }
+      }
+
+      const diag = `code=${fullCode} ans=${Object.keys(safeAnswers).length} qTot=${safeTotalQuestions} sc=${safeScore}`;
       console.error('Firestore Submit Quiz Error:', {
         operationType: OperationType.CREATE,
         path: `quiz_attempts/${id}`,
         diag,
-        error: err instanceof Error ? err.message : String(err),
+        error: fullErr instanceof Error ? fullErr.message : String(fullErr),
       });
       throw new Error(
-        `Gagal menyimpan hasil kuis ke database. Jawaban Anda masih tersimpan di layar ini—silakan coba kirim ulang atau laporkan kode berikut ke guru/admin: ${diag}`
+        `Gagal menyimpan hasil kuis ke database. Jawaban Anda masih tersimpan di layar ini—silakan coba kirim ulang (${diag}).`
       );
     }
   };
