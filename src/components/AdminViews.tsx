@@ -35,12 +35,15 @@ import {
   normalizeSubjectInput,
   parseStudentEmailImportRows,
   parseStudentImportRows,
+  parseStudentNicknameImportRows,
 } from '../utils/academicLogic';
 import {
   downloadStudentEmailTemplate,
+  downloadStudentNicknameTemplate,
   downloadStudentTemplate,
   ExcelSheetData,
   pickDefaultEmailSheet,
+  pickDefaultNicknameSheet,
   pickDefaultStudentSheet,
   readStudentExcelSheets,
 } from '../utils/studentExcel';
@@ -84,6 +87,7 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
     updateUser,
     addUsersBatch,
     updateStudentEmailsBatch,
+    updateStudentNicknamesBatch,
     deleteUser,
     deleteUsersBatch,
     updateSchoolProfile,
@@ -120,7 +124,9 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
   // User form & bulk Excel import
   const userFormRef = useRef<HTMLFormElement | null>(null);
   const [penggunaSection, setPenggunaSection] = useState<'direktori' | 'akun'>('direktori');
-  const [userEntryMode, setUserEntryMode] = useState<'manual' | 'import' | 'email_import'>('manual');
+  const [userEntryMode, setUserEntryMode] = useState<
+    'manual' | 'import' | 'email_import' | 'nickname_import'
+  >('manual');
   const [userFilterRole, setUserFilterRole] = useState<'semua' | RoleId>('semua');
   const [userFilterClassId, setUserFilterClassId] = useState('');
   const [userSearchQuery, setUserSearchQuery] = useState('');
@@ -163,6 +169,16 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
   const [isDownloadingEmailTemplate, setIsDownloadingEmailTemplate] = useState(false);
   const [isReadingEmailExcel, setIsReadingEmailExcel] = useState(false);
   const [isApplyingEmails, setIsApplyingEmails] = useState(false);
+
+  const nicknameFileInputRef = useRef<HTMLInputElement | null>(null);
+  const [nicknameImportFileName, setNicknameImportFileName] = useState('');
+  const [nicknameImportSheets, setNicknameImportSheets] = useState<ExcelSheetData[]>([]);
+  const [nicknameImportSelectedSheetName, setNicknameImportSelectedSheetName] = useState('');
+  const [nicknameImportRawRows, setNicknameImportRawRows] = useState<unknown[][] | null>(null);
+  const [nicknameOverwriteExisting, setNicknameOverwriteExisting] = useState(true);
+  const [isDownloadingNicknameTemplate, setIsDownloadingNicknameTemplate] = useState(false);
+  const [isReadingNicknameExcel, setIsReadingNicknameExcel] = useState(false);
+  const [isApplyingNicknames, setIsApplyingNicknames] = useState(false);
 
   // Weights form
   const [wAssignment, setWAssignment] = useState(weights.assignmentWeight);
@@ -484,6 +500,94 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
       );
     } finally {
       setIsApplyingEmails(false);
+    }
+  };
+
+  const nicknameImportPreview = useMemo(() => {
+    if (!nicknameImportRawRows) return null;
+    return parseStudentNicknameImportRows(nicknameImportRawRows, users, classes, {
+      overwriteExisting: nicknameOverwriteExisting,
+    });
+  }, [nicknameImportRawRows, users, classes, nicknameOverwriteExisting]);
+
+  const clearNicknameImportState = () => {
+    setNicknameImportFileName('');
+    setNicknameImportSheets([]);
+    setNicknameImportSelectedSheetName('');
+    setNicknameImportRawRows(null);
+    setErrorMsg(null);
+  };
+
+  const handleDownloadNicknameTemplate = async () => {
+    setIsDownloadingNicknameTemplate(true);
+    setErrorMsg(null);
+    try {
+      await downloadStudentNicknameTemplate(students, classes);
+      notify('Format Excel nama panggilan siswa berhasil diunduh.');
+    } catch {
+      setErrorMsg('Gagal membuat file format Excel nama panggilan.');
+    } finally {
+      setIsDownloadingNicknameTemplate(false);
+    }
+  };
+
+  const handleNicknameExcelUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    if (!file.name.toLowerCase().endsWith('.xlsx')) {
+      setErrorMsg(
+        'Format file harus .xlsx. Jika file berupa .xls atau .csv, buka di Excel/Google Sheets lalu Simpan Sebagai (.xlsx).'
+      );
+      return;
+    }
+
+    setIsReadingNicknameExcel(true);
+    setErrorMsg(null);
+    try {
+      const sheets = await readStudentExcelSheets(file);
+      if (sheets.length === 0) {
+        clearNicknameImportState();
+        setErrorMsg('File Excel tidak memiliki sheet yang dapat dibaca.');
+        return;
+      }
+      const picked = pickDefaultNicknameSheet(sheets) ?? sheets[0];
+      setNicknameImportFileName(file.name);
+      setNicknameImportSheets(sheets);
+      setNicknameImportSelectedSheetName(picked.name);
+      setNicknameImportRawRows(picked.rows);
+    } catch (err) {
+      clearNicknameImportState();
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'File Excel nama panggilan tidak dapat dibaca. Pastikan formatnya .xlsx yang valid.'
+      );
+    } finally {
+      setIsReadingNicknameExcel(false);
+    }
+  };
+
+  const handleConfirmNicknameImport = async () => {
+    if (!nicknameImportPreview || nicknameImportPreview.updates.length === 0) return;
+    setIsApplyingNicknames(true);
+    setErrorMsg(null);
+    try {
+      const count = await updateStudentNicknamesBatch(
+        nicknameImportPreview.updates.map((u) => ({ id: u.studentId, nickname: u.newNickname }))
+      );
+      clearNicknameImportState();
+      setUserFilterRole('siswa');
+      notify(`Berhasil memperbarui nama panggilan untuk ${count} siswa berdasarkan NISN.`);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Terjadi kesalahan saat memperbarui nama panggilan siswa di database.'
+      );
+    } finally {
+      setIsApplyingNicknames(false);
     }
   };
 
@@ -1694,7 +1798,7 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
 
             <div className="grid grid-cols-1 gap-5 lg:grid-cols-3">
               <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4 self-start">
-            <div className="grid grid-cols-3 gap-1 rounded-xl bg-slate-100 p-1">
+            <div className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
               <button
                 type="button"
                 onClick={() => {
@@ -1736,6 +1840,20 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                 }`}
               >
                 Upload Email
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setUserEntryMode('nickname_import');
+                  setErrorMsg(null);
+                }}
+                className={`min-h-[38px] rounded-lg px-2 py-1.5 text-[11px] font-semibold transition-colors ${
+                  userEntryMode === 'nickname_import'
+                    ? 'bg-white text-blue-700 shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Upload Panggilan
               </button>
             </div>
 
@@ -1888,6 +2006,23 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                     className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
                   />
                 </div>
+
+                {newUserRole === 'siswa' && (
+                  <div>
+                    <label htmlFor="user-nickname-input" className="block text-xs font-medium text-slate-700">
+                      Nama Panggilan (Opsional)
+                    </label>
+                    <input
+                      id="user-nickname-input"
+                      type="text"
+                      maxLength={80}
+                      value={newUserNickname}
+                      onChange={(e) => setNewUserNickname(e.target.value)}
+                      placeholder="Contoh: Naufal"
+                      className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                    />
+                  </div>
+                )}
 
                 {(newUserRole === 'siswa' || newUserRole === 'walikelas') && (
                   <div>
@@ -2526,6 +2661,268 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                 )}
               </div>
             )}
+
+            {userEntryMode === 'nickname_import' && (
+              <div className="space-y-4">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    Upload Nama Panggilan Siswa (Excel)
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-600">
+                    Unggah file <span className="font-mono">.xlsx</span> yang berisi kolom{' '}
+                    <span className="font-semibold">NISN</span> dan{' '}
+                    <span className="font-semibold">Nama Panggilan</span>. Sistem akan mencocokkan
+                    NISN lalu memasukkan nama panggilan ke data siswa yang sama.
+                  </p>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
+                  <div className="flex items-start gap-2.5">
+                    <FileSpreadsheet className="mt-0.5 h-4 w-4 shrink-0 text-emerald-700" aria-hidden="true" />
+                    <div>
+                      <p className="text-xs font-semibold text-slate-900">
+                        1. Download Format Excel (Opsional)
+                      </p>
+                      <p className="text-[11px] text-slate-600">
+                        Berisi daftar NISN &amp; nama siswa saat ini agar mudah dilengkapi nama
+                        panggilannya. File Excel lain juga bisa langsung diunggah selama memiliki
+                        kolom NISN &amp; Nama Panggilan.
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleDownloadNicknameTemplate}
+                    disabled={isDownloadingNicknameTemplate}
+                    className="flex min-h-[42px] w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-white px-3 py-2 text-xs font-semibold text-emerald-700 hover:bg-emerald-50 disabled:opacity-60 transition-colors"
+                  >
+                    <Download className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {isDownloadingNicknameTemplate
+                        ? 'Menyiapkan File...'
+                        : 'Download Format Nama Panggilan (.xlsx)'}
+                    </span>
+                  </button>
+                </div>
+
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5">
+                  <p className="text-xs font-semibold text-slate-900">
+                    2. Upload File Nama Panggilan (.xlsx)
+                  </p>
+                  <input
+                    ref={nicknameFileInputRef}
+                    type="file"
+                    accept=".xlsx"
+                    onChange={handleNicknameExcelUpload}
+                    className="hidden"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => nicknameFileInputRef.current?.click()}
+                    disabled={isReadingNicknameExcel}
+                    className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl border border-dashed border-blue-300 bg-white px-3 py-2.5 text-xs font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-60 transition-colors"
+                  >
+                    <Upload className="h-4 w-4" aria-hidden="true" />
+                    <span>
+                      {isReadingNicknameExcel
+                        ? 'Membaca File Excel...'
+                        : nicknameImportFileName
+                          ? 'Ganti File Nama Panggilan'
+                          : 'Pilih File Nama Panggilan (.xlsx)'}
+                    </span>
+                  </button>
+
+                  {nicknameImportFileName && (
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-[11px]">
+                        <span className="font-medium text-slate-800 truncate">
+                          {nicknameImportFileName}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={clearNicknameImportState}
+                          className="shrink-0 font-semibold text-slate-500 hover:text-red-600"
+                        >
+                          Hapus
+                        </button>
+                      </div>
+
+                      {nicknameImportSheets.length > 1 && (
+                        <div>
+                          <label
+                            htmlFor="nickname-import-sheet-select"
+                            className="block text-[11px] font-medium text-slate-700"
+                          >
+                            Pilih Sheet Nama Panggilan
+                          </label>
+                          <select
+                            id="nickname-import-sheet-select"
+                            value={nicknameImportSelectedSheetName}
+                            onChange={(e) => {
+                              const picked = nicknameImportSheets.find(
+                                (s) => s.name === e.target.value
+                              );
+                              if (picked) {
+                                setNicknameImportSelectedSheetName(picked.name);
+                                setNicknameImportRawRows(picked.rows);
+                              }
+                            }}
+                            className="mt-1 h-10 w-full rounded-lg border border-slate-200 bg-white px-2.5 text-xs"
+                          >
+                            {nicknameImportSheets.map((s) => (
+                              <option key={s.name} value={s.name}>
+                                {s.name}
+                              </option>
+                            ))}
+                          </select>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  <label className="flex cursor-pointer items-center gap-2 pt-1 text-[11px] text-slate-700 select-none">
+                    <input
+                      type="checkbox"
+                      checked={nicknameOverwriteExisting}
+                      onChange={(e) => setNicknameOverwriteExisting(e.target.checked)}
+                      className="h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
+                    />
+                    <span>Timpa nama panggilan siswa yang sudah terisi</span>
+                  </label>
+                </div>
+
+                {nicknameImportPreview && (
+                  <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                    <div className="grid grid-cols-2 gap-2 text-center">
+                      <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-2 py-2">
+                        <p className="text-base font-bold tabular-nums text-emerald-800">
+                          {nicknameImportPreview.updates.length}
+                        </p>
+                        <p className="text-[11px] font-medium text-emerald-700">Siap Diperbarui</p>
+                      </div>
+                      <div className="rounded-lg border border-slate-200 bg-white px-2 py-2">
+                        <p className="text-base font-bold tabular-nums text-slate-800">
+                          {nicknameImportPreview.unchangedCount +
+                            nicknameImportPreview.skippedExistingCount}
+                        </p>
+                        <p className="text-[11px] font-medium text-slate-600">Dilewati / Sama</p>
+                      </div>
+                      <div className="rounded-lg border border-amber-200 bg-amber-50 px-2 py-2">
+                        <p className="text-base font-bold tabular-nums text-amber-800">
+                          {nicknameImportPreview.unmatchedRows.length}
+                        </p>
+                        <p className="text-[11px] font-medium text-amber-700">NISN Tak Cocok</p>
+                      </div>
+                      <div className="rounded-lg border border-red-200 bg-red-50 px-2 py-2">
+                        <p className="text-base font-bold tabular-nums text-red-800">
+                          {nicknameImportPreview.errors.length}
+                        </p>
+                        <p className="text-[11px] font-medium text-red-700">Baris Bermasalah</p>
+                      </div>
+                    </div>
+
+                    {nicknameImportPreview.updates.length > 0 && (
+                      <div className="space-y-1.5">
+                        <p className="text-[11px] font-semibold text-slate-700">
+                          Pratinjau Nama Panggilan yang Akan Dimasukkan
+                        </p>
+                        <div className="max-h-44 overflow-y-auto divide-y divide-slate-200 rounded-lg border border-slate-200 bg-white">
+                          {nicknameImportPreview.updates.slice(0, 10).map((row) => (
+                            <div key={row.studentId} className="px-2.5 py-1.5 text-[11px]">
+                              <p className="font-semibold text-slate-900 truncate">
+                                {row.studentName}{' '}
+                                <span className="font-mono font-normal text-slate-500">
+                                  ({row.identifier})
+                                </span>
+                                {row.className ? (
+                                  <span className="font-normal text-slate-500">
+                                    {' '}
+                                    · {row.className}
+                                  </span>
+                                ) : null}
+                              </p>
+                              <p className="text-slate-600 truncate">
+                                {row.currentNickname ? (
+                                  <>
+                                    <span className="line-through text-slate-400">
+                                      {row.currentNickname}
+                                    </span>{' '}
+                                    → <span className="font-medium text-emerald-700">{row.newNickname}</span>
+                                  </>
+                                ) : (
+                                  <span className="font-medium text-emerald-700">{row.newNickname}</span>
+                                )}
+                              </p>
+                            </div>
+                          ))}
+                          {nicknameImportPreview.updates.length > 10 && (
+                            <p className="px-2.5 py-1.5 text-[11px] font-medium text-slate-500">
+                              ...dan {nicknameImportPreview.updates.length - 10} siswa lainnya.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {nicknameImportPreview.unmatchedRows.length > 0 && (
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-semibold text-amber-800">
+                          NISN Tidak Ditemukan di Data Siswa
+                        </p>
+                        <div className="max-h-28 overflow-y-auto divide-y divide-amber-100 rounded-lg border border-amber-200 bg-white text-[11px]">
+                          {nicknameImportPreview.unmatchedRows.slice(0, 8).map((item) => (
+                            <div key={`${item.rowNumber}-${item.identifier}`} className="px-2.5 py-1.5">
+                              <span className="font-mono font-semibold text-amber-900">
+                                Baris {item.rowNumber} ({item.identifier})
+                              </span>
+                              <span className="text-slate-600"> · {item.nickname}</span>
+                            </div>
+                          ))}
+                          {nicknameImportPreview.unmatchedRows.length > 8 && (
+                            <p className="px-2.5 py-1 text-amber-700">
+                              ...dan {nicknameImportPreview.unmatchedRows.length - 8} lainnya.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    {nicknameImportPreview.errors.length > 0 && (
+                      <div className="space-y-1">
+                        <p className="text-[11px] font-semibold text-red-800">Baris Bermasalah</p>
+                        <div className="max-h-28 overflow-y-auto divide-y divide-red-100 rounded-lg border border-red-200 bg-white text-[11px]">
+                          {nicknameImportPreview.errors.slice(0, 8).map((err, idx) => (
+                            <div key={`${err.rowNumber}-${idx}`} className="px-2.5 py-1.5 text-red-800">
+                              <span className="font-semibold">Baris {err.rowNumber}:</span>{' '}
+                              {err.message}
+                            </div>
+                          ))}
+                          {nicknameImportPreview.errors.length > 8 && (
+                            <p className="px-2.5 py-1 text-red-700">
+                              ...dan {nicknameImportPreview.errors.length - 8} lainnya.
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={handleConfirmNicknameImport}
+                      disabled={nicknameImportPreview.updates.length === 0 || isApplyingNicknames}
+                      className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-blue-700 px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:opacity-50 transition-colors"
+                    >
+                      <Users className="h-4 w-4" aria-hidden="true" />
+                      <span>
+                        {isApplyingNicknames
+                          ? 'Menyimpan Nama Panggilan...'
+                          : `Terapkan Nama Panggilan ke ${nicknameImportPreview.updates.length} Siswa`}
+                      </span>
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="lg:col-span-2 space-y-3">
@@ -2724,7 +3121,12 @@ export const AdminViews: React.FC<AdminViewsProps> = ({ activeTab, onNavigateTab
                             className="mt-1 h-4 w-4 shrink-0 rounded border-slate-300 text-blue-700 focus:ring-blue-600"
                           />
                           <div className="min-w-0">
-                            <p className="text-sm font-semibold text-slate-900 truncate">{u.name}</p>
+                            <p className="text-sm font-semibold text-slate-900 truncate">
+                              {u.name}
+                              {u.roleId === 'siswa' && u.nickname ? (
+                                <span className="font-normal text-slate-500"> ({u.nickname})</span>
+                              ) : null}
+                            </p>
                             <p className="text-xs text-slate-500 truncate">
                               {u.roleId.toUpperCase()} ·{' '}
                               <span className="font-mono tabular-nums">{u.identifier}</span>

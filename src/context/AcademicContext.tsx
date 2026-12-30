@@ -179,6 +179,7 @@ interface AcademicContextValue extends AcademicState {
   updateUser: (id: string, patch: Partial<Omit<AcademicUser, 'id'>>) => void;
   addUsersBatch: (users: Omit<AcademicUser, 'id'>[]) => Promise<number>;
   updateStudentEmailsBatch: (updates: { id: string; email: string }[]) => Promise<number>;
+  updateStudentNicknamesBatch: (updates: { id: string; nickname: string }[]) => Promise<number>;
   deleteUser: (id: string) => Promise<void>;
   deleteUsersBatch: (ids: string[]) => Promise<number>;
   updateSchoolProfile: (profile: SchoolProfile) => void;
@@ -1893,6 +1894,55 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   };
 
+  const updateStudentNicknamesBatch = async (
+    updates: { id: string; nickname: string }[]
+  ): Promise<number> => {
+    if (!authUser || !authUser.emailVerified) {
+      throw new Error(
+        'Silakan masuk dengan akun Google terverifikasi terlebih dahulu sebelum memperbarui nama panggilan siswa.'
+      );
+    }
+    requireOwnerUid();
+    const cleanUpdates = updates
+      .map((item) => ({
+        id: item.id.trim(),
+        nickname: clampText(item.nickname, 80),
+      }))
+      .filter((item) => item.id.length > 0 && item.id.length <= 128 && item.nickname.length > 0);
+    if (cleanUpdates.length === 0) return 0;
+
+    let updatedCount = 0;
+    const chunkSize = 200;
+
+    try {
+      for (let i = 0; i < cleanUpdates.length; i += chunkSize) {
+        const batch = writeBatch(db);
+        const chunk = cleanUpdates.slice(i, i + chunkSize);
+        chunk.forEach((item) => {
+          batch.update(doc(db, 'academic_users', item.id), {
+            nickname: item.nickname,
+            updatedAt: serverTimestamp(),
+          });
+        });
+        await batch.commit();
+        updatedCount += chunk.length;
+      }
+      return updatedCount;
+    } catch (err) {
+      console.error('Firestore Batch Nickname Update Error:', {
+        operationType: OperationType.UPDATE,
+        path: 'academic_users',
+        updatedCount,
+        totalCount: cleanUpdates.length,
+        userId: auth.currentUser?.uid,
+        email: auth.currentUser?.email,
+        emailVerified: auth.currentUser?.emailVerified,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw new Error(formatBatchError(err, updatedCount));
+    }
+  };
+
   const deleteUsersBatch = async (ids: string[]): Promise<number> => {
     if (!authUser || !authUser.emailVerified) {
       throw new Error(
@@ -3077,6 +3127,7 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateUser,
         addUsersBatch,
         updateStudentEmailsBatch,
+        updateStudentNicknamesBatch,
         deleteUser,
         deleteUsersBatch,
         updateSchoolProfile,

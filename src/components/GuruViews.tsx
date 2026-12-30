@@ -2615,7 +2615,12 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                     className="flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between"
                   >
                     <div className="min-w-0">
-                      <p className="text-sm font-semibold text-slate-900">{stu.name}</p>
+                      <p className="text-sm font-semibold text-slate-900">
+                        {stu.name}
+                        {stu.nickname ? (
+                          <span className="font-normal text-slate-500"> ({stu.nickname})</span>
+                        ) : null}
+                      </p>
                       <p className="font-mono text-xs text-slate-500">
                         NISN {stu.identifier}
                         {savedRecord ? (

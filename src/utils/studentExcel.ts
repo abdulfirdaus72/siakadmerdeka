@@ -291,3 +291,113 @@ export async function downloadStudentEmailTemplate(
   ]).toFile('format-sumber-email-siswa.xlsx');
 }
 
+function sheetLooksLikeNicknameHeader(rows: unknown[][]): boolean {
+  const limit = Math.min(rows.length, 15);
+  for (let i = 0; i < limit; i += 1) {
+    const row = rows[i];
+    if (!Array.isArray(row)) continue;
+    const text = row
+      .map((c) => String(c ?? '').toLowerCase())
+      .join(' | ');
+    if (
+      text.includes('nisn') &&
+      (text.includes('panggilan') || text.includes('nickname') || text.includes('sapaan'))
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+export function pickDefaultNicknameSheet(sheets: ExcelSheetData[]): ExcelSheetData | null {
+  if (sheets.length === 0) return null;
+  const nonGuide = sheets.filter((s) => !isGuideSheetName(s.name));
+  const pool = nonGuide.length > 0 ? nonGuide : sheets;
+
+  const exact = pool.find(
+    (s) => s.name.trim().toLowerCase() === 'nama panggilan siswa' && sheetHasNonEmptyRow(s.rows)
+  );
+  if (exact) return exact;
+
+  const headerMatch = pool.find((s) => sheetLooksLikeNicknameHeader(s.rows));
+  if (headerMatch) return headerMatch;
+
+  const firstNonEmpty = pool.find((s) => sheetHasNonEmptyRow(s.rows));
+  return firstNonEmpty ?? pool[0] ?? sheets[0];
+}
+
+export async function downloadStudentNicknameTemplate(
+  students: AcademicUser[],
+  classes: SchoolClass[]
+): Promise<void> {
+  const classMap = new Map(classes.map((c) => [c.id, c.name]));
+  const headerTitles = [
+    'NISN *',
+    'Nama Siswa (Referensi)',
+    'Kelas (Referensi)',
+    'Nama Panggilan *',
+  ];
+  const headerRow = headerTitles.map((title) => ({
+    value: title,
+    fontWeight: 'bold' as const,
+  }));
+
+  const sortedStudents = [...students]
+    .filter((u) => u.roleId === 'siswa')
+    .sort((a, b) => {
+      const clsA = classMap.get(a.classId ?? '') ?? '';
+      const clsB = classMap.get(b.classId ?? '') ?? '';
+      if (clsA !== clsB) return clsA.localeCompare(clsB);
+      return a.name.localeCompare(b.name);
+    });
+
+  const dataRows = sortedStudents.map((student) => [
+    String(student.identifier ?? ''),
+    student.name,
+    classMap.get(student.classId ?? '') ?? '',
+    student.nickname ?? '',
+  ]);
+
+  const guideRows = [
+    [
+      { value: 'Kolom', fontWeight: 'bold' as const },
+      { value: 'Keterangan', fontWeight: 'bold' as const },
+      { value: 'Contoh Isian', fontWeight: 'bold' as const },
+    ],
+    [
+      'NISN *',
+      'Wajib diisi sebagai kunci pencocokan ke data siswa yang sudah terdaftar di database.',
+      "'0088899509",
+    ],
+    [
+      'Nama Siswa (Referensi)',
+      'Opsional. Hanya sebagai acuan saat mengisi nama panggilan, tidak akan menimpa nama lengkap siswa.',
+      'NAUFAL ALFI AL JAWI',
+    ],
+    [
+      'Kelas (Referensi)',
+      'Opsional. Hanya sebagai acuan saat mengisi nama panggilan.',
+      classes[0]?.name ?? 'XII-7',
+    ],
+    [
+      'Nama Panggilan *',
+      'Wajib diisi nama panggilan/sapaan siswa (maksimal 80 karakter). File Excel bebas selama memiliki kolom NISN dan Nama Panggilan.',
+      'Naufal',
+    ],
+  ];
+
+  await writeXlsxFile([
+    {
+      sheet: 'Nama Panggilan Siswa',
+      data: [headerRow, ...dataRows],
+      columns: [{ width: 20 }, { width: 32 }, { width: 18 }, { width: 26 }],
+    },
+    {
+      sheet: 'Panduan',
+      data: guideRows,
+      columns: [{ width: 26 }, { width: 66 }, { width: 28 }],
+    },
+  ]).toFile('format-nama-panggilan-siswa.xlsx');
+}
+
+

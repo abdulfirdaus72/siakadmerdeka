@@ -1355,3 +1355,258 @@ export function sortLearningObjectives(tps: LearningObjectiveTP[]): LearningObje
   });
 }
 
+export interface ParsedStudentNicknameUpdateRow {
+  rowNumber: number;
+  studentId: string;
+  studentName: string;
+  identifier: string;
+  className?: string;
+  currentNickname?: string;
+  newNickname: string;
+}
+
+export interface StudentNicknameUnmatchedRow {
+  rowNumber: number;
+  identifier: string;
+  nickname: string;
+  reason: string;
+}
+
+export interface StudentNicknameImportResult {
+  updates: ParsedStudentNicknameUpdateRow[];
+  unchangedCount: number;
+  skippedExistingCount: number;
+  unmatchedRows: StudentNicknameUnmatchedRow[];
+  errors: StudentImportError[];
+}
+
+function detectNicknameHeaderRowIndex(rows: unknown[][]): {
+  index: number;
+  nisnIdx: number;
+  nicknameIdx: number;
+  hasKnownHeader: boolean;
+} {
+  const scanLimit = Math.min(rows.length, 15);
+  let bestIndex = 0;
+  let bestScore = 0;
+  let bestNisnIdx = -1;
+  let bestNicknameIdx = -1;
+
+  for (let i = 0; i < scanLimit; i += 1) {
+    const row = rows[i];
+    if (!Array.isArray(row) || row.length === 0) continue;
+    const normalized = row.map(normalizeHeaderCell);
+
+    let nisnIdx = -1;
+    let nicknameIdx = -1;
+    for (let c = 0; c < normalized.length; c += 1) {
+      const h = normalized[c];
+      if (!h) continue;
+      if (
+        nisnIdx === -1 &&
+        (h === 'nisn' ||
+          h.includes('nisn') ||
+          h === 'identifier' ||
+          h.includes('nomor induk siswa nasional'))
+      ) {
+        nisnIdx = c;
+      }
+      if (
+        nicknameIdx === -1 &&
+        (h === 'nama panggilan' ||
+          h === 'panggilan' ||
+          h.includes('panggilan') ||
+          h === 'nickname' ||
+          h.includes('nickname') ||
+          h === 'sapaan' ||
+          h.includes('nama sapaan'))
+      ) {
+        nicknameIdx = c;
+      }
+    }
+
+    const score = (nisnIdx >= 0 ? 1 : 0) + (nicknameIdx >= 0 ? 1 : 0);
+    if (score > bestScore && nisnIdx !== nicknameIdx) {
+      bestScore = score;
+      bestIndex = i;
+      bestNisnIdx = nisnIdx;
+      bestNicknameIdx = nicknameIdx;
+    }
+    if (bestScore === 2) break;
+  }
+
+  if (bestScore === 2) {
+    return {
+      index: bestIndex,
+      nisnIdx: bestNisnIdx,
+      nicknameIdx: bestNicknameIdx,
+      hasKnownHeader: true,
+    };
+  }
+
+  return {
+    index: 0,
+    nisnIdx: 0,
+    nicknameIdx: 1,
+    hasKnownHeader: false,
+  };
+}
+
+export function parseStudentNicknameImportRows(
+  rows: unknown[][],
+  existingUsers: AcademicUser[],
+  existingClasses: SchoolClass[],
+  options?: { overwriteExisting?: boolean }
+): StudentNicknameImportResult {
+  const overwriteExisting = options?.overwriteExisting ?? true;
+  if (!rows || rows.length === 0) {
+    return {
+      updates: [],
+      unchangedCount: 0,
+      skippedExistingCount: 0,
+      unmatchedRows: [],
+      errors: [
+        {
+          rowNumber: 1,
+          message: 'File Excel kosong atau belum berisi data.',
+        },
+      ],
+    };
+  }
+
+  const headerInfo = detectNicknameHeaderRowIndex(rows);
+  const startIndex = headerInfo.hasKnownHeader ? headerInfo.index + 1 : 0;
+
+  const classMap = new Map<string, string>();
+  for (const c of existingClasses) {
+    classMap.set(c.id, c.name);
+  }
+
+  const students = existingUsers.filter((u) => u.roleId === 'siswa');
+  const studentByExactNisn = new Map<string, AcademicUser[]>();
+  const studentByNumericNisn = new Map<string, AcademicUser[]>();
+
+  for (const student of students) {
+    const exactKey = cleanCellValue(student.identifier).toLowerCase();
+    if (exactKey) {
+      const list = studentByExactNisn.get(exactKey) ?? [];
+      list.push(student);
+      studentByExactNisn.set(exactKey, list);
+    }
+    const numericKey = canonicalDigitsKey(cleanCellValue(student.identifier));
+    if (numericKey) {
+      const list = studentByNumericNisn.get(numericKey) ?? [];
+      list.push(student);
+      studentByNumericNisn.set(numericKey, list);
+    }
+  }
+
+  const seenNisn = new Set<string>();
+  const updates: ParsedStudentNicknameUpdateRow[] = [];
+  const unmatchedRows: StudentNicknameUnmatchedRow[] = [];
+  const errors: StudentImportError[] = [];
+  let unchangedCount = 0;
+  let skippedExistingCount = 0;
+
+  for (let i = startIndex; i < rows.length; i += 1) {
+    const row = rows[i] ?? [];
+    const rowNumber = i + 1;
+    const isRowEmpty = row.every((cell) => cleanCellValue(cell) === '');
+    if (isRowEmpty) continue;
+
+    const rawNisn = cleanCellValue(row[headerInfo.nisnIdx]).slice(0, 64);
+    const rawNickname = cleanCellValue(row[headerInfo.nicknameIdx]).slice(0, 80);
+
+    if (!rawNisn && !rawNickname) continue;
+
+    if (!rawNisn) {
+      errors.push({ rowNumber, message: 'NISN wajib diisi.' });
+      continue;
+    }
+
+    if (!rawNickname || PLACEHOLDER_EMAIL_VALUES.has(rawNickname.toLowerCase())) {
+      errors.push({ rowNumber, message: `Nama panggilan untuk NISN "${rawNisn}" kosong.` });
+      continue;
+    }
+
+    const nisnKey = rawNisn.toLowerCase();
+    const numericNisnKey = canonicalDigitsKey(rawNisn);
+    const dedupeNisnKey = numericNisnKey ?? nisnKey;
+
+    if (seenNisn.has(dedupeNisnKey)) {
+      errors.push({ rowNumber, message: `NISN "${rawNisn}" duplikat di dalam file.` });
+      continue;
+    }
+
+    let matchedCandidates = studentByExactNisn.get(nisnKey);
+    if ((!matchedCandidates || matchedCandidates.length === 0) && numericNisnKey) {
+      matchedCandidates = studentByNumericNisn.get(numericNisnKey);
+    }
+
+    if (!matchedCandidates || matchedCandidates.length === 0) {
+      seenNisn.add(dedupeNisnKey);
+      unmatchedRows.push({
+        rowNumber,
+        identifier: rawNisn,
+        nickname: rawNickname,
+        reason: 'NISN tidak ditemukan pada data siswa.',
+      });
+      continue;
+    }
+
+    if (matchedCandidates.length > 1) {
+      errors.push({
+        rowNumber,
+        message: `NISN "${rawNisn}" cocok dengan lebih dari 1 siswa di database.`,
+      });
+      continue;
+    }
+
+    const student = matchedCandidates[0];
+    seenNisn.add(dedupeNisnKey);
+
+    const currentNickname = cleanCellValue(student.nickname);
+    if (currentNickname.toLowerCase() === rawNickname.toLowerCase()) {
+      unchangedCount += 1;
+      continue;
+    }
+
+    if (currentNickname && !overwriteExisting) {
+      skippedExistingCount += 1;
+      continue;
+    }
+
+    updates.push({
+      rowNumber,
+      studentId: student.id,
+      studentName: student.name,
+      identifier: student.identifier,
+      className: student.classId ? classMap.get(student.classId) : undefined,
+      currentNickname: currentNickname || undefined,
+      newNickname: rawNickname,
+    });
+  }
+
+  if (
+    updates.length === 0 &&
+    unchangedCount === 0 &&
+    skippedExistingCount === 0 &&
+    unmatchedRows.length === 0 &&
+    errors.length === 0
+  ) {
+    errors.push({
+      rowNumber: startIndex + 1,
+      message: 'Belum ada pasangan NISN & Nama Panggilan yang ditemukan pada file Excel.',
+    });
+  }
+
+  return {
+    updates,
+    unchangedCount,
+    skippedExistingCount,
+    unmatchedRows,
+    errors,
+  };
+}
+
+

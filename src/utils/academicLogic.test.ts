@@ -17,6 +17,7 @@ import {
   normalizeTPInput,
   parseStudentEmailImportRows,
   parseStudentImportRows,
+  parseStudentNicknameImportRows,
   sortLearningObjectives,
 } from './academicLogic';
 import {
@@ -663,6 +664,58 @@ test('calculateQuizResult deducts violation penalties safely and clamps final sc
   assert.equal(noPenalty.penaltyPoints, 0);
   assert.equal(noPenalty.score, 75);
 });
+
+test('parseStudentNicknameImportRows matches NISN with leading-zero fallback, overwrite flag, and errors', () => {
+  const classes: SchoolClass[] = [
+    {
+      id: 'c-1',
+      name: 'XII-7',
+      gradeLevel: 12,
+      program: 'Tanpa Program',
+      homeroomTeacherId: '',
+      academicYearId: 'y-1',
+    },
+  ];
+  const existingUsers: AcademicUser[] = [
+    { id: 's-1', roleId: 'siswa', name: 'Naufal Alfi', identifier: '0088899509', classId: 'c-1' },
+    { id: 's-2', roleId: 'siswa', name: 'Siti Rahma', identifier: '0088899510', nickname: 'Siti', classId: 'c-1' },
+    { id: 's-3', roleId: 'siswa', name: 'Budi Santoso', identifier: '0088899511', nickname: 'Budi', classId: 'c-1' },
+  ];
+
+  const rows: unknown[][] = [
+    ['DAFTAR NAMA PANGGILAN SISWA'],
+    ['No', 'Nama Lengkap', 'NISN', 'Nama Panggilan'],
+    [1, 'Naufal Alfi', 88899509, 'Naufal'], // leading zero stripped by Excel
+    [2, 'Siti Rahma', '0088899510', 'Rahma'], // overwrite existing
+    [3, 'Budi Santoso', '0088899511', 'budi'], // unchanged (case-insensitive)
+    [4, 'Tanpa Data', '0099999999', 'Asing'], // unmatched NISN
+    [5, 'Duplikat', '0088899509', 'Naufal2'], // dup NISN
+    [6, 'Kosong', '0088899512', ''], // empty nickname
+  ];
+
+  const resOverwrite = parseStudentNicknameImportRows(rows, existingUsers, classes, {
+    overwriteExisting: true,
+  });
+  assert.equal(resOverwrite.updates.length, 2);
+  assert.equal(resOverwrite.updates[0].studentId, 's-1');
+  assert.equal(resOverwrite.updates[0].newNickname, 'Naufal');
+  assert.equal(resOverwrite.updates[1].studentId, 's-2');
+  assert.equal(resOverwrite.updates[1].currentNickname, 'Siti');
+  assert.equal(resOverwrite.updates[1].newNickname, 'Rahma');
+  assert.equal(resOverwrite.unchangedCount, 1);
+  assert.equal(resOverwrite.skippedExistingCount, 0);
+  assert.equal(resOverwrite.unmatchedRows.length, 1);
+  assert.equal(resOverwrite.unmatchedRows[0].identifier, '0099999999');
+  assert.equal(resOverwrite.errors.length, 2);
+
+  const resNoOverwrite = parseStudentNicknameImportRows(rows, existingUsers, classes, {
+    overwriteExisting: false,
+  });
+  assert.equal(resNoOverwrite.updates.length, 1);
+  assert.equal(resNoOverwrite.updates[0].studentId, 's-1');
+  assert.equal(resNoOverwrite.skippedExistingCount, 1);
+});
+
 
 
 
