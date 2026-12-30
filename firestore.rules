@@ -266,9 +266,17 @@ service cloud.firestore {
         data.publishedAt is string && data.publishedAt.size() <= 64;
     }
 
+    function isSafeInteractiveUrlRule(url) {
+      return url is string &&
+        url.size() <= 500 &&
+        (url == '' ||
+          url.matches('^https://.*') ||
+          (url.matches('^/assets/[a-zA-Z0-9._\\-/]+$') && !url.matches('.*\\.\\..*')));
+    }
+
     function isValidLmsAssignment(data) {
       return data.keys().hasAll(['id', 'subjectId', 'classId', 'teacherId', 'tpId', 'title', 'instructions', 'deadline', 'maxScore', 'assignmentCreatedAt', 'ownerUid', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'subjectId', 'classId', 'teacherId', 'tpId', 'title', 'instructions', 'deadline', 'maxScore', 'assignmentCreatedAt', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'subjectId', 'classId', 'teacherId', 'tpId', 'title', 'instructions', 'deadline', 'maxScore', 'interactiveUrl', 'interactiveTitle', 'singleAttempt', 'assignmentCreatedAt', 'ownerUid', 'createdAt', 'updatedAt']) &&
         isValidId(data.id) &&
         isValidId(data.subjectId) &&
         isValidId(data.classId) &&
@@ -278,7 +286,28 @@ service cloud.firestore {
         data.instructions is string && data.instructions.size() >= 1 && data.instructions.size() <= 4000 &&
         data.deadline is string && data.deadline.size() <= 64 &&
         data.maxScore is number && data.maxScore >= 1 && data.maxScore <= 100 &&
+        (!('interactiveUrl' in data) || isSafeInteractiveUrlRule(data.interactiveUrl)) &&
+        isOptionalString(data, 'interactiveTitle', 200) &&
+        (!('singleAttempt' in data) || data.singleAttempt is bool) &&
         data.assignmentCreatedAt is string && data.assignmentCreatedAt.size() <= 64;
+    }
+
+    function canStudentCreateSubmission(submissionId, data) {
+      let asg = get(/databases/$(database)/documents/lms_assignments/$(data.assignmentId)).data;
+      let isInteractive = ('interactiveUrl' in asg) && asg.interactiveUrl is string && asg.interactiveUrl.size() > 0;
+      let matchesSingleAttemptId = submissionId == ('subm-' + data.assignmentId + '-' + data.studentId);
+      return isStudentAccount() &&
+        linkedUserId() != '' &&
+        data.studentId == linkedUserId() &&
+        (
+          (data.status in ['Terkumpul', 'Terlambat'] && !('score' in data)) ||
+          (
+            isInteractive &&
+            matchesSingleAttemptId &&
+            data.status in ['Terkumpul', 'Terlambat', 'Dinilai'] &&
+            (!('score' in data) || (data.score is number && data.score >= 0 && data.score <= asg.maxScore))
+          )
+        );
     }
 
     function isValidLmsSubmission(data) {
@@ -530,7 +559,7 @@ service cloud.firestore {
       allow list: if isVerifiedEmail() && (isSchoolMember() || resource.data.ownerUid == request.auth.uid);
       allow create: if isTeacherOrHomeroom() && isValidId(assignmentId) && isValidLmsAssignment(incoming()) && incoming().id == assignmentId && isValidOwnerCreate(incoming()) && hasValidTimestampsCreate(incoming());
       allow update: if isTeacherOrHomeroom() && isValidId(assignmentId) && isValidLmsAssignment(incoming()) && hasImmutableOwner(incoming(), existing()) && hasValidTimestampsUpdate(incoming(), existing()) &&
-        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'instructions', 'deadline', 'maxScore', 'tpId', 'updatedAt']);
+        incoming().diff(existing()).affectedKeys().hasOnly(['title', 'instructions', 'deadline', 'maxScore', 'tpId', 'interactiveUrl', 'interactiveTitle', 'singleAttempt', 'updatedAt']);
       allow delete: if isTeacherOrHomeroom() && isValidId(assignmentId);
     }
 
@@ -549,7 +578,7 @@ service cloud.firestore {
       );
       allow create: if isVerifiedEmail() && isValidId(submissionId) && isValidLmsSubmission(incoming()) && incoming().id == submissionId && isValidOwnerCreate(incoming()) && hasValidTimestampsCreate(incoming()) &&
         exists(/databases/$(database)/documents/lms_assignments/$(incoming().assignmentId)) &&
-        (isTeacherOrHomeroom() || (isStudentAccount() && linkedUserId() != '' && incoming().studentId == linkedUserId() && incoming().status in ['Terkumpul', 'Terlambat'] && !('score' in incoming())));
+        (isTeacherOrHomeroom() || canStudentCreateSubmission(submissionId, incoming()));
       allow update: if isTeacherOrHomeroom() && isValidId(submissionId) && isValidLmsSubmission(incoming()) && hasImmutableOwner(incoming(), existing()) && hasValidTimestampsUpdate(incoming(), existing()) &&
         incoming().diff(existing()).affectedKeys().hasOnly(['score', 'feedback', 'status', 'updatedAt']);
       allow delete: if isTeacherOrHomeroom() && isValidId(submissionId);

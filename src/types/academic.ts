@@ -130,6 +130,9 @@ export interface LmsAssignment {
   instructions: string;
   deadline: string; // ISO string
   maxScore: number;
+  interactiveUrl?: string; // Optional same-origin /assets/... or https:// simulation URL
+  interactiveTitle?: string; // Friendly display name of embedded simulation
+  singleAttempt?: boolean; // true = students can submit once only
   createdAt: string;
 }
 

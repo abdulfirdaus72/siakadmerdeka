@@ -24,7 +24,13 @@ import {
   AssignmentScanUploader,
   type UploadedDriveAsset,
 } from './AssignmentScanUploader';
+import { InteractiveLabRunner } from './InteractiveLabRunner';
 import { ReportCardPrintView } from './ReportCardPrintView';
+import {
+  getStudentSingleTpSummary,
+  isSafeInteractiveUrl,
+  parseLabSummaryFromText,
+} from '../utils/interactiveLab';
 
 interface SiswaViewsProps {
   activeTab: string;
@@ -34,9 +40,12 @@ interface SiswaViewsProps {
 export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab }) => {
   const {
     activeUser,
+    isCloudAdmin,
     hasRegisteredUserForActiveRole,
+    users,
     classes,
     subjects,
+    tps,
     materials,
     assignments,
     submissions,
@@ -61,6 +70,7 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
 
   // Assignment submission state
   const [openSubmitId, setOpenSubmitId] = useState<string | null>(null);
+  const [activeLabAssignmentId, setActiveLabAssignmentId] = useState<string | null>(null);
   const [answerText, setAnswerText] = useState('');
   const [attachmentName, setAttachmentName] = useState('');
   const [attachmentUrl, setAttachmentUrl] = useState('');
@@ -535,6 +545,51 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
       );
     }
 
+    // If currently running an embedded interactive lab assignment, show the lab runner view
+    const activeLabAssignment = activeLabAssignmentId
+      ? myAssignments.find((a) => a.id === activeLabAssignmentId && isSafeInteractiveUrl(a.interactiveUrl))
+      : null;
+
+    if (activeLabAssignment) {
+      const labSubject = subjects.find((s) => s.id === activeLabAssignment.subjectId);
+      const labTp = tps.find((t) => t.id === activeLabAssignment.tpId);
+      const labExistingSub = submissions.find(
+        (s) => s.assignmentId === activeLabAssignment.id && s.studentId === activeUser.id
+      );
+
+      return (
+        <div className="space-y-4">
+          <InteractiveLabRunner
+            assignment={activeLabAssignment}
+            subjectName={labSubject?.name}
+            tp={labTp}
+            classes={classes}
+            users={users}
+            activeUser={activeUser}
+            allowFullRoster={isCloudAdmin}
+            existingSubmission={labExistingSub}
+            onSaveResult={async ({ studentId, result, answerText: formatted }) => {
+              await submitAssignment(
+                activeLabAssignment.id,
+                studentId,
+                formatted,
+                undefined,
+                undefined,
+                {
+                  autoScore: result.totalSkor,
+                  singleAttempt: true,
+                }
+              );
+              setToast(
+                `Hasil simulasi ${activeLabAssignment.interactiveTitle || activeLabAssignment.title} berhasil disimpan (Nilai: ${result.totalSkor}/100) dan otomatis digabung ke Nilai ${labTp?.code ?? 'TP'}.`
+              );
+            }}
+            onClose={() => setActiveLabAssignmentId(null)}
+          />
+        </div>
+      );
+    }
+
     const filteredMaterials =
       selectedSubjectFilter === 'semua'
         ? myMaterials
@@ -645,9 +700,20 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
             ) : (
               filteredAssignments.map((asg) => {
               const subj = subjects.find((s) => s.id === asg.subjectId);
+              const asgTp = tps.find((t) => t.id === asg.tpId);
               const mySub = submissions.find(
                 (s) => s.assignmentId === asg.id && s.studentId === activeUser.id
               );
+              const isInteractive = isSafeInteractiveUrl(asg.interactiveUrl);
+              const parsedLab = parseLabSummaryFromText(mySub?.answerText);
+              const tpSummary = getStudentSingleTpSummary({
+                tp: asgTp,
+                assignments: assignments.filter((a) => a.subjectId === asg.subjectId),
+                submissions,
+                quizzes: quizzes.filter((q) => q.subjectId === asg.subjectId),
+                quizAttempts,
+                studentId: activeUser.id,
+              });
               const statusText = mySub?.status ?? 'Belum Dikumpulkan';
               const isOpen = openSubmitId === asg.id;
 
@@ -656,7 +722,8 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                   <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
                     <div>
                       <p className="text-xs text-slate-500">
-                        {subj?.name} · Tenggat{' '}
+                        {subj?.name}
+                        {asgTp ? ` · ${asgTp.code}` : ''} · Tenggat{' '}
                         {new Date(asg.deadline).toLocaleDateString('id-ID')} ·{' '}
                         <span
                           className={`font-semibold ${
@@ -672,12 +739,20 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                           {statusText}
                         </span>
                       </p>
-                      <h2 className="mt-1 text-base font-semibold text-slate-900">{asg.title}</h2>
+                      <div className="mt-1 flex flex-wrap items-center gap-2">
+                        <h2 className="text-base font-semibold text-slate-900">{asg.title}</h2>
+                        {isInteractive && (
+                          <span className="inline-flex items-center gap-1 rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-[11px] font-semibold text-blue-800">
+                            <PlayCircle className="h-3 w-3" aria-hidden="true" />
+                            <span>Simulasi Interaktif · 1x</span>
+                          </span>
+                        )}
+                      </div>
                     </div>
 
                     {typeof mySub?.score === 'number' && (
                       <div className="text-left sm:text-right shrink-0">
-                        <span className="text-xs text-slate-500">Nilai</span>
+                        <span className="text-xs text-slate-500">Nilai Tugas</span>
                         <p className="font-mono text-xl font-bold tabular-nums text-emerald-700">
                           {mySub.score}
                         </p>
@@ -688,9 +763,53 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                   <p className="text-sm text-slate-600 leading-relaxed">{asg.instructions}</p>
 
                   {mySub && (
-                    <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700 space-y-1.5">
-                      <p className="font-semibold text-slate-900">Kiriman Anda:</p>
-                      <p className="whitespace-pre-line break-words">{mySub.answerText}</p>
+                    <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700 space-y-2">
+                      {parsedLab ? (
+                        <>
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="font-semibold text-slate-900">
+                              Hasil Simulasi Lab (Terkunci 1x Pengerjaan)
+                            </p>
+                            {parsedLab.statusIktp && (
+                              <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-800">
+                                {parsedLab.statusIktp}
+                              </span>
+                            )}
+                          </div>
+                          <div className="grid grid-cols-3 gap-2 text-center">
+                            <div className="rounded-lg border border-slate-200 bg-white p-2">
+                              <span className="block text-[10px] text-slate-500">T1 Eksplorasi</span>
+                              <span className="font-mono text-sm font-bold text-slate-900">
+                                {parsedLab.eksplorasi ?? '-'}
+                              </span>
+                            </div>
+                            <div className="rounded-lg border border-slate-200 bg-white p-2">
+                              <span className="block text-[10px] text-slate-500">T2 Klasifikasi</span>
+                              <span className="font-mono text-sm font-bold text-slate-900">
+                                {parsedLab.skorKlasifikasi ?? '-'}
+                              </span>
+                            </div>
+                            <div className="rounded-lg border border-slate-200 bg-white p-2">
+                              <span className="block text-[10px] text-slate-500">T3 Kasus</span>
+                              <span className="font-mono text-sm font-bold text-slate-900">
+                                {parsedLab.skorKasus ?? '-'}
+                              </span>
+                            </div>
+                          </div>
+                          <p className="text-[11px] text-slate-600">
+                            IKTP Tercapai: <strong>{parsedLab.iktpTercapai || '-'}</strong> · Durasi:{' '}
+                            <strong>{parsedLab.durasi || '-'}</strong>
+                            {typeof parsedLab.hintDipakai === 'number'
+                              ? ` · Hint: ${parsedLab.hintDipakai}x`
+                              : ''}
+                          </p>
+                        </>
+                      ) : (
+                        <>
+                          <p className="font-semibold text-slate-900">Kiriman Anda:</p>
+                          <p className="whitespace-pre-line break-words">{mySub.answerText}</p>
+                        </>
+                      )}
                       {(mySub.attachmentName || isSafeHttpsUrl(mySub.attachmentUrl)) && (
                         <div className="flex flex-wrap items-center gap-2 pt-0.5">
                           {mySub.attachmentName && (
@@ -720,7 +839,45 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                     </div>
                   )}
 
-                  {!mySub && !isOpen && (
+                  {mySub && tpSummary && (typeof mySub.score === 'number' || tpSummary.quizAvg !== null) && (
+                    <div className="rounded-xl border border-blue-200 bg-blue-50/70 px-3 py-2.5 text-xs text-blue-950 flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <span className="font-bold">Gabungan Nilai {tpSummary.code}:</span>{' '}
+                        <span>
+                          Tugas <strong>{tpSummary.assignmentAvg ?? '—'}</strong> · Kuis Online{' '}
+                          <strong>{tpSummary.quizAvg ?? 'Belum ada'}</strong>
+                        </span>
+                      </div>
+                      <span className="rounded-lg bg-blue-700 px-2.5 py-1 font-mono text-xs font-bold text-white tabular-nums">
+                        Nilai TP: {tpSummary.effectiveScore || '—'}
+                      </span>
+                    </div>
+                  )}
+
+                  {!mySub && isInteractive && (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setErrorMsg(null);
+                          setActiveLabAssignmentId(asg.id);
+                        }}
+                        className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                      >
+                        <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                        <span>Mulai Simulasi (1x Pengerjaan)</span>
+                      </button>
+                    </div>
+                  )}
+
+                  {mySub && isInteractive && (
+                    <span className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600">
+                      <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+                      <span>Sudah Dikerjakan (Batas 1x)</span>
+                    </span>
+                  )}
+
+                  {!mySub && !isInteractive && !isOpen && (
                     <button
                       type="button"
                       onClick={() => {
@@ -864,9 +1021,20 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
             ) : (
               filteredQuizzes.map((qz) => {
               const subj = subjects.find((s) => s.id === qz.subjectId);
+              const qzTp = tps.find((t) => t.id === qz.tpId);
               const attempt = quizAttempts.find(
                 (qa) => qa.quizId === qz.id && qa.studentId === activeUser.id
               );
+              const qzTpSummary = attempt
+                ? getStudentSingleTpSummary({
+                    tp: qzTp,
+                    assignments: assignments.filter((a) => a.subjectId === qz.subjectId),
+                    submissions,
+                    quizzes: quizzes.filter((q) => q.subjectId === qz.subjectId),
+                    quizAttempts,
+                    studentId: activeUser.id,
+                  })
+                : null;
               const isQuizOpen = Boolean(qz.isOpen);
               const penaltyRate = qz.penaltyPerViolation ?? 10;
 
@@ -877,17 +1045,27 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                 >
                   <div>
                     <p className="text-xs text-slate-500">
-                      {subj?.name} · {qz.questions.length} soal · Durasi {qz.durationMinutes} menit
+                      {subj?.name}
+                      {qzTp ? ` · ${qzTp.code}` : ''} · {qz.questions.length} soal · Durasi {qz.durationMinutes} menit
                       {penaltyRate > 0 ? ` · Penalti -${penaltyRate} poin/pelanggaran` : ''}
                     </p>
                     <h2 className="mt-1 text-base font-semibold text-slate-900">{qz.title}</h2>
                     {attempt ? (
-                      <div className="mt-1 space-y-0.5 text-xs">
+                      <div className="mt-1 space-y-1 text-xs">
                         <p className="font-medium text-emerald-700">
                           Selesai dikerjakan · Skor Akhir:{' '}
                           <span className="font-mono font-bold">{Math.max(0, attempt.score)}</span> (
                           {attempt.correctCount}/{attempt.totalQuestions} benar)
                         </p>
+                        {qzTpSummary && qzTpSummary.assignmentAvg !== null && (
+                          <p className="inline-flex flex-wrap items-center gap-1.5 rounded-lg bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-900 border border-blue-200">
+                            <span>Gabungan {qzTpSummary.code}:</span>
+                            <span>Tugas {qzTpSummary.assignmentAvg}</span>
+                            <span>+ Kuis {qzTpSummary.quizAvg}</span>
+                            <span>&rarr; Nilai TP:</span>
+                            <span className="font-mono font-bold">{qzTpSummary.effectiveScore}</span>
+                          </p>
+                        )}
                         {(attempt.violationCount ?? 0) > 0 && (
                           <p className="font-medium text-red-700">
                             {attempt.violationCount} pelanggaran tercatat

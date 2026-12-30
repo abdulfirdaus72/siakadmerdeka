@@ -60,6 +60,10 @@ import {
   normalizeDomainList,
 } from '../utils/authLogic';
 import {
+  buildDeterministicSubmissionId,
+  isSafeInteractiveUrl,
+} from '../utils/interactiveLab';
+import {
   auth,
   db,
   handleFirestoreError,
@@ -211,6 +215,9 @@ interface AcademicContextValue extends AcademicState {
       deadline: string;
       maxScore: number;
       tpId: string;
+      interactiveUrl?: string;
+      interactiveTitle?: string;
+      singleAttempt?: boolean;
     }
   ) => Promise<void>;
   deleteAssignment: (id: string) => Promise<void>;
@@ -234,13 +241,18 @@ interface AcademicContextValue extends AcademicState {
   legacyFirestoreQuizCount: number;
   importLegacyFirestoreQuizzes: () => Promise<number>;
   gradeSubmission: (submissionId: string, score: number, feedback: string) => void;
+  deleteSubmission: (submissionId: string) => Promise<void>;
   // Siswa LMS actions
   submitAssignment: (
     assignmentId: string,
     studentId: string,
     answerText: string,
     attachmentName?: string,
-    attachmentUrl?: string
+    attachmentUrl?: string,
+    options?: {
+      autoScore?: number;
+      singleAttempt?: boolean;
+    }
   ) => Promise<void>;
   submitQuizAttempt: (
     quizId: string,
@@ -685,6 +697,16 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
               instructions: String(raw.instructions ?? ''),
               deadline: String(raw.deadline ?? ''),
               maxScore: Number(raw.maxScore ?? 100),
+              interactiveUrl:
+                typeof raw.interactiveUrl === 'string' && raw.interactiveUrl.trim()
+                  ? String(raw.interactiveUrl).trim()
+                  : undefined,
+              interactiveTitle:
+                typeof raw.interactiveTitle === 'string' && raw.interactiveTitle.trim()
+                  ? String(raw.interactiveTitle).trim()
+                  : undefined,
+              singleAttempt:
+                typeof raw.singleAttempt === 'boolean' ? raw.singleAttempt : undefined,
               createdAt: String(raw.assignmentCreatedAt ?? new Date().toISOString()),
             };
           });
@@ -905,6 +927,16 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           instructions: String(d.instructions ?? ''),
           deadline: String(d.deadline ?? ''),
           maxScore: Number(d.maxScore ?? 100),
+          interactiveUrl:
+            typeof d.interactiveUrl === 'string' && d.interactiveUrl.trim()
+              ? String(d.interactiveUrl).trim()
+              : undefined,
+          interactiveTitle:
+            typeof d.interactiveTitle === 'string' && d.interactiveTitle.trim()
+              ? String(d.interactiveTitle).trim()
+              : undefined,
+          singleAttempt:
+            typeof d.singleAttempt === 'boolean' ? d.singleAttempt : undefined,
           createdAt: String(d.assignmentCreatedAt ?? new Date().toISOString()),
         }),
         (assignments) => setState((prev) => ({ ...prev, assignments }))
@@ -2278,24 +2310,39 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const addAssignment = (assignment: Omit<LmsAssignment, 'id' | 'createdAt'>) => {
     const ownerUid = requireOwnerUid();
     const id = makeDocId('asg');
+    const cleanInteractiveUrl =
+      assignment.interactiveUrl && isSafeInteractiveUrl(assignment.interactiveUrl)
+        ? clampText(assignment.interactiveUrl.trim(), 500)
+        : '';
+
+    const payload: Record<string, unknown> = {
+      id,
+      subjectId: clampText(assignment.subjectId, 128),
+      classId: clampText(assignment.classId, 128),
+      teacherId: clampText(assignment.teacherId, 128),
+      tpId: clampText(assignment.tpId, 128),
+      title: clampText(assignment.title, 200),
+      instructions: clampText(assignment.instructions, 4000),
+      deadline: clampText(assignment.deadline, 64),
+      maxScore: Math.max(1, Math.min(100, assignment.maxScore)),
+      assignmentCreatedAt: new Date().toISOString(),
+      ownerUid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    if (cleanInteractiveUrl) {
+      payload.interactiveUrl = cleanInteractiveUrl;
+      payload.interactiveTitle = clampText(
+        assignment.interactiveTitle?.trim() || 'Simulasi Interaktif',
+        200
+      );
+      payload.singleAttempt = assignment.singleAttempt ?? true;
+    }
 
     void (async () => {
       try {
-        await setDoc(doc(db, 'lms_assignments', id), {
-          id,
-          subjectId: clampText(assignment.subjectId, 128),
-          classId: clampText(assignment.classId, 128),
-          teacherId: clampText(assignment.teacherId, 128),
-          tpId: clampText(assignment.tpId, 128),
-          title: clampText(assignment.title, 200),
-          instructions: clampText(assignment.instructions, 4000),
-          deadline: clampText(assignment.deadline, 64),
-          maxScore: Math.max(1, Math.min(100, assignment.maxScore)),
-          assignmentCreatedAt: new Date().toISOString(),
-          ownerUid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
+        await setDoc(doc(db, 'lms_assignments', id), payload);
       } catch (err) {
         reportError(err, OperationType.CREATE, `lms_assignments/${id}`);
       }
@@ -2325,6 +2372,9 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       deadline: string;
       maxScore: number;
       tpId: string;
+      interactiveUrl?: string;
+      interactiveTitle?: string;
+      singleAttempt?: boolean;
     }
   ): Promise<void> => {
     if (!authUser || !authUser.emailVerified) {
@@ -2336,15 +2386,25 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!cleanId || !cleanTitle || !cleanInstructions) {
       throw new Error('Judul tugas dan instruksi pengerjaan wajib diisi.');
     }
+    const rawInteractiveUrl = (patch.interactiveUrl ?? '').trim();
+    if (rawInteractiveUrl && !isSafeInteractiveUrl(rawInteractiveUrl)) {
+      throw new Error('Tautan simulasi harus berupa jalur /assets/... atau URL https:// yang aman.');
+    }
     try {
-      await updateDoc(doc(db, 'lms_assignments', cleanId), {
+      const updatePayload: Record<string, unknown> = {
         title: cleanTitle,
         instructions: cleanInstructions,
         deadline: clampText(patch.deadline, 64),
         maxScore: Math.max(1, Math.min(100, Math.round(patch.maxScore || 100))),
         tpId: clampText(patch.tpId, 128),
+        interactiveUrl: rawInteractiveUrl ? clampText(rawInteractiveUrl, 500) : '',
+        interactiveTitle: rawInteractiveUrl
+          ? clampText(patch.interactiveTitle?.trim() || 'Simulasi Interaktif', 200)
+          : '',
+        singleAttempt: rawInteractiveUrl ? (patch.singleAttempt ?? true) : false,
         updatedAt: serverTimestamp(),
-      });
+      };
+      await updateDoc(doc(db, 'lms_assignments', cleanId), updatePayload);
     } catch (err) {
       console.error('Firestore Update Assignment Error:', {
         operationType: OperationType.UPDATE,
@@ -2649,18 +2709,52 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     })();
   };
 
+  const deleteSubmission = async (submissionId: string): Promise<void> => {
+    if (!authUser || !authUser.emailVerified) {
+      throw new Error('Silakan masuk dengan akun Google terverifikasi terlebih dahulu.');
+    }
+    const cleanId = clampText(submissionId, 128);
+    if (!cleanId) return;
+    try {
+      await deleteDoc(doc(db, 'lms_submissions', cleanId));
+    } catch (err) {
+      console.error('Firestore Delete Submission Error:', {
+        operationType: OperationType.DELETE,
+        path: `lms_submissions/${cleanId}`,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw new Error(formatLmsItemError(err, 'pengumpulan tugas', 'menghapus/mereset'));
+    }
+  };
+
   const submitAssignment = async (
     assignmentId: string,
     studentId: string,
     answerText: string,
     attachmentName?: string,
-    attachmentUrl?: string
+    attachmentUrl?: string,
+    options?: {
+      autoScore?: number;
+      singleAttempt?: boolean;
+    }
   ): Promise<void> => {
     const ownerUid = requireOwnerUid();
     const assignment = state.assignments.find((a) => a.id === assignmentId);
     const nowIso = new Date().toISOString();
-    const late = assignment ? isAssignmentLate(nowIso, assignment.deadline) : false;
-    const id = makeDocId('subm');
+    const late = assignment ? isAssignmentLate(assignment.deadline, nowIso) : false;
+    const useSingleAttempt =
+      Boolean(options?.singleAttempt) || Boolean(assignment?.interactiveUrl);
+    const id = useSingleAttempt
+      ? buildDeterministicSubmissionId(assignmentId, studentId)
+      : makeDocId('subm');
+
+    const hasAutoScore =
+      Boolean(assignment?.interactiveUrl) &&
+      typeof options?.autoScore === 'number' &&
+      Number.isFinite(options.autoScore);
+    const clampedScore = hasAutoScore
+      ? Math.max(0, Math.min(assignment?.maxScore ?? 100, Math.round(options!.autoScore!)))
+      : undefined;
 
     const payload: Record<string, unknown> = {
       id,
@@ -2668,11 +2762,12 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       studentId: clampText(studentId, 128),
       submittedAt: nowIso,
       answerText: clampText(answerText, 4000),
-      status: late ? 'Terlambat' : 'Terkumpul',
+      status: hasAutoScore ? 'Dinilai' : late ? 'Terlambat' : 'Terkumpul',
       ownerUid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
+    if (typeof clampedScore === 'number') payload.score = clampedScore;
     if (attachmentName) payload.attachmentName = clampText(attachmentName, 200);
     if (attachmentUrl && attachmentUrl.trim().startsWith('https://')) {
       payload.attachmentUrl = clampText(attachmentUrl.trim(), 500);
@@ -2686,6 +2781,17 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         path: `lms_submissions/${id}`,
         error: err instanceof Error ? err.message : String(err),
       });
+      if (
+        useSingleAttempt &&
+        err &&
+        typeof err === 'object' &&
+        'code' in err &&
+        String((err as { code?: unknown }).code) === 'permission-denied'
+      ) {
+        throw new Error(
+          'Tugas simulasi ini hanya dapat dikerjakan 1 kali atau Anda sudah pernah mengumpulkannya.'
+        );
+      }
       throw new Error(formatLmsItemError(err, 'pengumpulan tugas', 'menyimpan'));
     }
   };
@@ -3172,6 +3278,7 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         legacyFirestoreQuizCount,
         importLegacyFirestoreQuizzes,
         gradeSubmission,
+        deleteSubmission,
         submitAssignment,
         submitQuizAttempt,
         saveAttendanceBatch,

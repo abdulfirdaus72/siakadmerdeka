@@ -1,0 +1,3610 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Lab Komputer Virtual SK.1 — SMA Negeri 1 Cililin</title>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --surface: #ffffff;
+      --surface-alt: #f8fafc;
+      --border: #cbd5e1;
+      --border-soft: #e2e8f0;
+      --text: #0f172a;
+      --muted: #475569;
+      --subtle: #64748b;
+
+      --navy: #1e3a8a;
+      --primary: #2563eb;
+      --primary-soft: #eff6ff;
+      --primary-dark: #1d4ed8;
+
+      --input-c: #0284c7;
+      --input-bg: #e0f2fe;
+      --process-c: #6d28d9;
+      --process-bg: #ede9fe;
+      --output-c: #0f766e;
+      --output-bg: #ccfbf1;
+      --storage-c: #b45309;
+      --storage-bg: #fef3c7;
+
+      --ok: #15803d;
+      --ok-bg: #dcfce7;
+      --ok-border: #86efac;
+      --warn: #b45309;
+      --warn-bg: #fef3c7;
+      --warn-border: #fcd34d;
+      --err: #be123c;
+      --err-bg: #ffe4e6;
+      --err-border: #fda4af;
+
+      --radius: 16px;
+      --radius-sm: 11px;
+      --shadow: 0 2px 10px rgba(15, 23, 42, 0.06);
+      --shadow-sm: 0 1px 4px rgba(15, 23, 42, 0.05);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      min-height: 100vh;
+      min-height: 100dvh;
+      overflow-x: hidden;
+      padding-bottom: 40px;
+    }
+
+    button, input, select, textarea {
+      font-family: inherit;
+    }
+
+    button {
+      touch-action: manipulation;
+    }
+
+    /* Sticky Topbar */
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: rgba(255, 255, 255, 0.96);
+      border-bottom: 1px solid var(--border-soft);
+      box-shadow: 0 1px 6px rgba(15, 23, 42, 0.05);
+    }
+
+    .topbar-inner {
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 10px 14px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      min-width: 0;
+    }
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: var(--navy);
+      color: #fff;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .brand-text {
+      min-width: 0;
+    }
+
+    .brand-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--navy);
+      line-height: 1.15;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .brand-sub {
+      font-size: 11px;
+      color: var(--subtle);
+      line-height: 1.2;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .score-pill {
+      display: none;
+      align-items: center;
+      gap: 4px;
+      padding: 5px 9px;
+      border-radius: 999px;
+      background: var(--primary-soft);
+      color: var(--navy);
+      border: 1px solid #bfdbfe;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .score-pill.show {
+      display: inline-flex;
+    }
+
+    .icon-btn {
+      width: 38px;
+      height: 38px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.95);
+    }
+
+    .icon-btn.active-sound {
+      background: var(--primary-soft);
+      border-color: #93c5fd;
+      color: var(--navy);
+    }
+
+    .icon-btn.muted-sound {
+      background: var(--surface-alt);
+      color: var(--subtle);
+    }
+
+    /* Stepper */
+    .stepper {
+      display: none;
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 6px 14px 10px;
+      border-top: 1px solid #f1f5f9;
+    }
+
+    .stepper.show {
+      display: block;
+    }
+
+    .step-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 4px;
+      margin-bottom: 6px;
+    }
+
+    .step-item {
+      text-align: center;
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--subtle);
+      padding: 3px 2px;
+      border-radius: 6px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .step-item.active {
+      color: var(--primary-dark);
+      background: var(--primary-soft);
+      font-weight: 800;
+    }
+
+    .step-item.done {
+      color: var(--ok);
+    }
+
+    .progress-track {
+      height: 6px;
+      background: var(--border-soft);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 0%;
+      background: linear-gradient(90deg, var(--navy), var(--primary));
+      border-radius: 999px;
+      transition: width 0.35s ease;
+    }
+
+    /* Main Container */
+    .app {
+      max-width: 600px;
+      margin: 0 auto;
+      padding: 14px;
+    }
+
+    .screen {
+      display: none;
+      animation: fadeIn 0.22s ease;
+    }
+
+    .screen.active {
+      display: block;
+    }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(6px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes shake {
+      0%, 100% { transform: translateX(0); }
+      20% { transform: translateX(-5px); }
+      40% { transform: translateX(5px); }
+      60% { transform: translateX(-4px); }
+      80% { transform: translateX(4px); }
+    }
+
+    .shake {
+      animation: shake 0.32s ease;
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius);
+      padding: 16px;
+      box-shadow: var(--shadow);
+      margin-bottom: 14px;
+    }
+
+    .card-soft {
+      background: var(--surface-alt);
+      border: 1px solid var(--border-soft);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+    }
+
+    .badge-navy { background: #e0e7ff; color: var(--navy); }
+    .badge-input { background: var(--input-bg); color: var(--input-c); }
+    .badge-process { background: var(--process-bg); color: var(--process-c); }
+    .badge-output { background: var(--output-bg); color: var(--output-c); }
+    .badge-storage { background: var(--storage-bg); color: var(--storage-c); }
+    .badge-ok { background: var(--ok-bg); color: var(--ok); }
+    .badge-warn { background: var(--warn-bg); color: var(--warn); }
+    .badge-err { background: var(--err-bg); color: var(--err); }
+
+    h1 {
+      font-size: 24px;
+      line-height: 1.2;
+      margin: 8px 0 6px;
+      color: var(--navy);
+      letter-spacing: -0.02em;
+    }
+
+    h2 {
+      font-size: 18px;
+      line-height: 1.25;
+      margin: 0 0 6px;
+      color: var(--navy);
+    }
+
+    h3 {
+      font-size: 15px;
+      line-height: 1.3;
+      margin: 0 0 6px;
+      color: var(--text);
+    }
+
+    p {
+      margin: 0 0 10px;
+      font-size: 14px;
+      color: var(--muted);
+    }
+
+    p:last-child { margin-bottom: 0; }
+
+    /* Hero Welcome */
+    .hero-banner {
+      text-align: center;
+      padding: 18px 16px 14px;
+    }
+
+    .hero-svg-wrap {
+      margin: 12px auto 14px;
+      max-width: 320px;
+    }
+
+    .meta-chips {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 6px;
+      margin-top: 10px;
+    }
+
+    .chip-lite {
+      font-size: 11.5px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 999px;
+      background: var(--surface-alt);
+      border: 1px solid var(--border-soft);
+      color: var(--muted);
+    }
+
+    /* Form Controls */
+    .field {
+      margin-bottom: 12px;
+      text-align: left;
+    }
+
+    .field label {
+      display: block;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--text);
+      margin-bottom: 5px;
+    }
+
+    .input-ctrl {
+      width: 100%;
+      min-height: 46px;
+      padding: 10px 12px;
+      border-radius: 11px;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      font-size: 15px;
+      color: var(--text);
+      outline: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+
+    .input-ctrl:focus {
+      border-color: var(--primary);
+      box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+    }
+
+    .field-error {
+      display: none;
+      margin-top: 5px;
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--err);
+    }
+
+    .field-error.show {
+      display: block;
+    }
+
+    /* Buttons */
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 46px;
+      padding: 10px 16px;
+      border-radius: 12px;
+      border: 1px solid transparent;
+      font-size: 14.5px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s, transform 0.1s, opacity 0.15s;
+      text-align: center;
+    }
+
+    .btn:active:not(:disabled) {
+      transform: scale(0.98);
+    }
+
+    .btn:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+
+    .btn-block { width: 100%; }
+
+    .btn-primary {
+      background: var(--primary);
+      color: #fff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+      background: var(--primary-dark);
+    }
+
+    .btn-navy {
+      background: var(--navy);
+      color: #fff;
+    }
+
+    .btn-success {
+      background: var(--ok);
+      color: #fff;
+    }
+
+    .btn-outline {
+      background: #fff;
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .btn-hint {
+      background: var(--warn-bg);
+      color: var(--warn);
+      border-color: var(--warn-border);
+      min-height: 36px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      border-radius: 999px;
+    }
+
+    .btn-sm {
+      min-height: 38px;
+      padding: 7px 12px;
+      font-size: 13px;
+      border-radius: 10px;
+    }
+
+    .btn-row {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    .btn-row > .btn { flex: 1 1 140px; }
+
+    /* Stage Header & Hint Box */
+    .stage-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+    }
+
+    .hint-box {
+      display: none;
+      margin: 0 0 12px;
+      padding: 10px 12px;
+      border-radius: 12px;
+      background: #fffbeb;
+      border: 1px solid var(--warn-border);
+      font-size: 13px;
+      color: #78350f;
+      line-height: 1.45;
+    }
+
+    .hint-box.show {
+      display: block;
+      animation: fadeIn 0.2s ease;
+    }
+
+    .hint-box strong { color: #92400e; }
+
+    /* Feedback Toast */
+    .feedback-bar {
+      display: none;
+      padding: 10px 12px;
+      border-radius: 11px;
+      font-size: 13px;
+      font-weight: 600;
+      margin: 10px 0;
+      line-height: 1.4;
+      border: 1px solid transparent;
+    }
+
+    .feedback-bar.show { display: block; animation: fadeIn 0.18s ease; }
+    .feedback-bar.ok { background: var(--ok-bg); color: var(--ok); border-color: var(--ok-border); }
+    .feedback-bar.err { background: var(--err-bg); color: var(--err); border-color: var(--err-border); }
+    .feedback-bar.info { background: var(--primary-soft); color: var(--navy); border-color: #bfdbfe; }
+    .feedback-bar.warn { background: var(--warn-bg); color: var(--warn); border-color: var(--warn-border); }
+
+    /* Sub Tabs */
+    .tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .tab-btn {
+      min-height: 44px;
+      padding: 6px 4px;
+      border-radius: 11px;
+      border: 1.5px solid var(--border-soft);
+      background: var(--surface-alt);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      line-height: 1.2;
+      gap: 2px;
+    }
+
+    .tab-btn .tab-count {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: var(--subtle);
+    }
+
+    .tab-btn.active {
+      background: var(--navy);
+      border-color: var(--navy);
+      color: #fff;
+    }
+
+    .tab-btn.active .tab-count {
+      color: #dbeafe;
+    }
+
+    .tab-btn.completed:not(.active) {
+      background: var(--ok-bg);
+      border-color: var(--ok-border);
+      color: var(--ok);
+    }
+
+    .tab-btn.completed:not(.active) .tab-count {
+      color: var(--ok);
+    }
+
+    .tab-pane { display: none; }
+    .tab-pane.active { display: block; }
+
+    /* Interactive Lab Map SVG */
+    .lab-map {
+      background: #f8fafc;
+      border: 1px solid var(--border-soft);
+      border-radius: 14px;
+      padding: 10px 8px 6px;
+      margin-bottom: 12px;
+    }
+
+    .lab-map svg {
+      width: 100%;
+      height: auto;
+      display: block;
+    }
+
+    .svg-spot {
+      cursor: pointer;
+      transition: opacity 0.15s;
+    }
+
+    .svg-spot:hover { opacity: 0.85; }
+
+    .svg-spot.selected rect,
+    .svg-spot.selected circle,
+    .svg-spot.selected path.hl {
+      stroke: #2563eb !important;
+      stroke-width: 2.5px !important;
+    }
+
+    .svg-spot .dot-done {
+      opacity: 0;
+      transition: opacity 0.2s;
+    }
+
+    .svg-spot.done .dot-done {
+      opacity: 1;
+    }
+
+    /* Component Grid Chips */
+    .cat-group {
+      margin-bottom: 10px;
+    }
+
+    .cat-label {
+      font-size: 11.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin-bottom: 6px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .chip-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+
+    .comp-chip {
+      min-height: 40px;
+      padding: 7px 11px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      font-size: 12.5px;
+      font-weight: 700;
+      color: var(--text);
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      transition: all 0.15s;
+    }
+
+    .comp-chip.done {
+      background: var(--ok-bg);
+      border-color: var(--ok-border);
+      color: var(--ok);
+    }
+
+    .comp-chip.selected {
+      background: var(--primary);
+      border-color: var(--primary);
+      color: #fff;
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.25);
+    }
+
+    /* Detail Card */
+    .detail-box {
+      border-radius: 14px;
+      border: 1.5px solid #bfdbfe;
+      background: #f8fbff;
+      padding: 14px;
+      margin-top: 10px;
+    }
+
+    .detail-box.empty {
+      border-style: dashed;
+      border-color: var(--border);
+      background: var(--surface-alt);
+      text-align: center;
+      color: var(--subtle);
+      font-size: 13px;
+    }
+
+    .detail-meta {
+      display: grid;
+      gap: 6px;
+      margin-top: 8px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .detail-kv {
+      background: #fff;
+      border: 1px solid var(--border-soft);
+      border-radius: 9px;
+      padding: 8px 10px;
+    }
+
+    .detail-kv strong {
+      display: block;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      color: var(--subtle);
+      margin-bottom: 2px;
+    }
+
+    /* Software Layer Stack */
+    .layer-stack {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin: 8px 0 12px;
+    }
+
+    .layer-cap {
+      text-align: center;
+      padding: 7px;
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 700;
+      background: var(--border-soft);
+      color: var(--muted);
+    }
+
+    .layer-btn {
+      width: 100%;
+      text-align: left;
+      min-height: 54px;
+      padding: 10px 13px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      transition: all 0.15s;
+    }
+
+    .layer-btn.selected {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+      box-shadow: 0 2px 8px rgba(37, 99, 235, 0.15);
+    }
+
+    .layer-btn.done {
+      border-color: var(--ok-border);
+    }
+
+    .layer-title {
+      font-size: 14px;
+      font-weight: 800;
+      color: var(--text);
+    }
+
+    .layer-sub {
+      font-size: 12px;
+      color: var(--subtle);
+    }
+
+    .layer-arrow {
+      text-align: center;
+      font-size: 12px;
+      color: var(--subtle);
+      line-height: 1;
+    }
+
+    /* Brainware Cards */
+    .role-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .role-card {
+      width: 100%;
+      text-align: left;
+      padding: 11px 12px;
+      border-radius: 12px;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      transition: all 0.15s;
+    }
+
+    .role-card.done {
+      border-color: var(--ok-border);
+      background: #f6fef9;
+    }
+
+    .role-card.selected {
+      border-color: var(--primary);
+      background: var(--primary-soft);
+    }
+
+    .role-avatar {
+      width: 40px;
+      height: 40px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+      font-weight: 800;
+      font-size: 13px;
+    }
+
+    /* RAM vs SSD Callout */
+    .compare-box {
+      margin-top: 12px;
+      padding: 11px 12px;
+      border-radius: 12px;
+      background: #f0f9ff;
+      border: 1px solid #bae6fd;
+      font-size: 12.5px;
+      color: #0c4a6e;
+    }
+
+    .compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      margin-top: 7px;
+    }
+
+    .compare-col {
+      background: #fff;
+      border-radius: 9px;
+      padding: 8px;
+      border: 1px solid #e0f2fe;
+    }
+
+    /* Classification Game (Tahap 2) */
+    .select-banner {
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: var(--surface-alt);
+      border: 1px dashed var(--border);
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-bottom: 10px;
+      text-align: center;
+      font-weight: 600;
+    }
+
+    .select-banner.has-item {
+      background: var(--primary-soft);
+      border-style: solid;
+      border-color: #93c5fd;
+      color: var(--navy);
+    }
+
+    .pool-grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 12px;
+    }
+
+    .pool-item {
+      min-height: 44px;
+      padding: 8px 12px;
+      border-radius: 11px;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      box-shadow: var(--shadow-sm);
+      transition: all 0.15s;
+      text-align: left;
+    }
+
+    .pool-item.scenario-item {
+      width: 100%;
+      font-weight: 600;
+      font-size: 13px;
+      line-height: 1.35;
+    }
+
+    .pool-item.selected {
+      background: var(--primary);
+      border-color: var(--navy);
+      color: #fff;
+      transform: translateY(-1px);
+      box-shadow: 0 3px 10px rgba(37, 99, 235, 0.25);
+    }
+
+    .slots-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .slots-grid.cols-1 {
+      grid-template-columns: 1fr;
+    }
+
+    .slot-box {
+      border-radius: 12px;
+      border: 2px dashed var(--border);
+      background: var(--surface-alt);
+      padding: 9px;
+      min-height: 86px;
+      text-align: left;
+      cursor: pointer;
+      transition: all 0.15s;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .slot-box.ready {
+      border-color: var(--primary);
+      background: #f8fbff;
+    }
+
+    .slot-box.ready:active {
+      transform: scale(0.98);
+    }
+
+    .slot-title {
+      font-size: 12.5px;
+      font-weight: 800;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 4px;
+    }
+
+    .slot-sub {
+      font-size: 10.5px;
+      color: var(--subtle);
+      font-weight: 600;
+    }
+
+    .placed-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+
+    .placed-tag {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 3px 7px;
+      border-radius: 7px;
+      background: var(--ok-bg);
+      color: var(--ok);
+      border: 1px solid var(--ok-border);
+      line-height: 1.25;
+    }
+
+    /* Tahap 3: Sequencing & Cases */
+    .mission-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+      margin-bottom: 12px;
+    }
+
+    .seq-slots {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .seq-slot {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      padding: 9px 10px;
+      border-radius: 10px;
+      border: 1.5px dashed var(--border);
+      background: var(--surface-alt);
+      min-height: 46px;
+      font-size: 12.5px;
+      color: var(--subtle);
+    }
+
+    .seq-slot.filled {
+      border-style: solid;
+      border-color: #93c5fd;
+      background: var(--primary-soft);
+      color: var(--text);
+      font-weight: 600;
+    }
+
+    .seq-slot.correct {
+      border-color: var(--ok-border);
+      background: var(--ok-bg);
+      color: var(--ok);
+    }
+
+    .seq-slot.wrong {
+      border-color: var(--warn-border);
+      background: var(--warn-bg);
+      color: #92400e;
+    }
+
+    .seq-num {
+      width: 24px;
+      height: 24px;
+      border-radius: 999px;
+      background: var(--navy);
+      color: #fff;
+      font-size: 12px;
+      font-weight: 800;
+      display: grid;
+      place-items: center;
+      flex-shrink: 0;
+    }
+
+    .seq-slot.correct .seq-num { background: var(--ok); }
+    .seq-slot.wrong .seq-num { background: var(--warn); }
+
+    .seq-pool {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+
+    .seq-option {
+      width: 100%;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 11px;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      line-height: 1.35;
+      cursor: pointer;
+    }
+
+    .seq-option:active {
+      background: var(--primary-soft);
+    }
+
+    /* Mapping & Troubleshooting Options */
+    .case-card {
+      border: 1px solid var(--border-soft);
+      border-radius: 13px;
+      padding: 12px;
+      background: #fff;
+      margin-bottom: 10px;
+    }
+
+    .case-card.solved {
+      border-color: var(--ok-border);
+      background: #f6fef9;
+    }
+
+    .case-svg {
+      background: var(--surface-alt);
+      border: 1px solid var(--border-soft);
+      border-radius: 10px;
+      padding: 8px;
+      margin: 8px 0;
+      text-align: center;
+    }
+
+    .opt-list {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      margin-top: 8px;
+    }
+
+    .opt-btn {
+      width: 100%;
+      text-align: left;
+      min-height: 44px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      border: 1.5px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      line-height: 1.35;
+    }
+
+    .opt-btn.opt-ok {
+      background: var(--ok-bg);
+      border-color: var(--ok);
+      color: var(--ok);
+      font-weight: 700;
+    }
+
+    .opt-btn.opt-err {
+      background: var(--err-bg);
+      border-color: var(--err);
+      color: var(--err);
+    }
+
+    .opt-btn:disabled {
+      cursor: default;
+    }
+
+    /* Results Screen */
+    .score-hero {
+      text-align: center;
+      padding: 18px 14px;
+    }
+
+    .ring-wrap {
+      position: relative;
+      width: 136px;
+      height: 136px;
+      margin: 10px auto 12px;
+    }
+
+    .ring-wrap svg {
+      transform: rotate(-90deg);
+      width: 136px;
+      height: 136px;
+    }
+
+    .ring-center {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .ring-num {
+      font-size: 34px;
+      font-weight: 900;
+      color: var(--navy);
+      line-height: 1;
+    }
+
+    .ring-lbl {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--subtle);
+      margin-top: 3px;
+    }
+
+    .stat-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 12px;
+    }
+
+    .stat-tile {
+      background: var(--surface-alt);
+      border: 1px solid var(--border-soft);
+      border-radius: 11px;
+      padding: 9px 10px;
+      text-align: left;
+    }
+
+    .stat-tile small {
+      display: block;
+      font-size: 11px;
+      color: var(--subtle);
+      font-weight: 600;
+    }
+
+    .stat-tile strong {
+      font-size: 14px;
+      color: var(--text);
+    }
+
+    .breakdown-row {
+      margin-bottom: 10px;
+    }
+
+    .breakdown-head {
+      display: flex;
+      justify-content: space-between;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+
+    .mini-bar {
+      height: 8px;
+      background: var(--border-soft);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .mini-bar-fill {
+      height: 100%;
+      border-radius: 999px;
+      transition: width 0.5s ease;
+    }
+
+    .iktp-list {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+
+    .iktp-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      padding: 9px 11px;
+      border-radius: 10px;
+      border: 1px solid var(--border-soft);
+      background: var(--surface-alt);
+      font-size: 12.5px;
+    }
+
+    .iktp-item.pass {
+      background: #f6fef9;
+      border-color: var(--ok-border);
+    }
+
+    .iktp-item.need {
+      background: #fffbeb;
+      border-color: var(--warn-border);
+    }
+
+    .iktp-icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 12px;
+      flex-shrink: 0;
+      margin-top: 1px;
+    }
+
+    .iktp-item.pass .iktp-icon { background: var(--ok); color: #fff; }
+    .iktp-item.need .iktp-icon { background: var(--warn); color: #fff; }
+
+    /* Google Sheet Submission Panel */
+    .sheet-panel {
+      background: #f0f7ff;
+      border: 1.5px solid #93c5fd;
+      border-radius: 14px;
+      padding: 14px;
+      text-align: center;
+      margin-bottom: 12px;
+    }
+
+    .sheet-status {
+      margin: 9px 0 0;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    /* Inline Modal / Banner (Iframe-safe, no window.alert/confirm) */
+    .modal-backdrop {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.5);
+      z-index: 80;
+      padding: 16px;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .modal-backdrop.show {
+      display: flex;
+      animation: fadeIn 0.16s ease;
+    }
+
+    .modal-card {
+      background: #fff;
+      border-radius: 16px;
+      padding: 18px;
+      max-width: 380px;
+      width: 100%;
+      box-shadow: 0 12px 30px rgba(15, 23, 42, 0.25);
+    }
+
+    /* Collapsible details */
+    details.acc {
+      border: 1px solid var(--border-soft);
+      border-radius: 12px;
+      background: var(--surface-alt);
+      padding: 9px 12px;
+      margin-top: 12px;
+      text-align: left;
+    }
+
+    details.acc summary {
+      cursor: pointer;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--navy);
+      list-style: none;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    details.acc summary::-webkit-details-marker { display: none; }
+
+    details.acc ul {
+      margin: 8px 0 2px;
+      padding-left: 18px;
+      font-size: 12.5px;
+      color: var(--muted);
+    }
+
+    details.acc li { margin-bottom: 4px; }
+
+    .footer-note {
+      text-align: center;
+      font-size: 11.5px;
+      color: var(--subtle);
+      margin-top: 8px;
+      padding: 0 8px;
+    }
+
+    /* Small-screen polish (360px phones) */
+    @media (max-width: 380px) {
+      .app { padding: 10px; }
+      .card { padding: 13px; }
+      h1 { font-size: 21px; }
+      .tab-btn { font-size: 11px; }
+      .compare-grid { grid-template-columns: 1fr; }
+      .slots-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+
+  <!-- TOPBAR -->
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="2" y="3" width="20" height="14" rx="2"/>
+            <path d="M8 21h8M12 17v4"/>
+          </svg>
+        </div>
+        <div class="brand-text">
+          <div class="brand-title">Lab Komputer SK.1</div>
+          <div class="brand-sub">SMA Negeri 1 Cililin</div>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="score-pill" class="score-pill" title="Skor sementara">
+          Skor: <span id="live-score">0</span>
+        </span>
+        <button id="btn-sound" type="button" class="icon-btn active-sound" aria-label="Nyalakan atau matikan efek suara" title="Efek Suara">
+          <svg id="icon-sound-on" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+          </svg>
+          <svg id="icon-sound-off" style="display:none" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
+            <line x1="23" y1="9" x2="17" y2="15"/>
+            <line x1="17" y1="9" x2="23" y2="15"/>
+          </svg>
+        </button>
+      </div>
+    </div>
+
+    <div id="stepper" class="stepper">
+      <div class="step-row">
+        <div class="step-item" id="st-1">1. Eksplorasi</div>
+        <div class="step-item" id="st-2">2. Klasifikasi</div>
+        <div class="step-item" id="st-3">3. Kasus</div>
+        <div class="step-item" id="st-4">4. Hasil</div>
+      </div>
+      <div class="progress-track">
+        <div id="progress-fill" class="progress-fill"></div>
+      </div>
+    </div>
+  </header>
+
+  <main class="app">
+
+    <!-- SCREEN 0: WELCOME -->
+    <section id="screen-welcome" class="screen active">
+      <div class="card hero-banner">
+        <span class="badge badge-navy">Informatika Kelas X &bull; Fase E &bull; V2</span>
+        <h1>Lab Komputer Virtual</h1>
+        <p style="font-size:13.5px;margin-bottom:4px;">
+          TP SK.1: Komponen Penyusun Komputer (<strong>Hardware</strong>, <strong>Software</strong>, dan <strong>Brainware</strong>) beserta fungsinya.
+        </p>
+
+        <div class="hero-svg-wrap" aria-hidden="true">
+          <svg viewBox="0 0 320 165" xmlns="http://www.w3.org/2000/svg">
+            <rect x="0" y="0" width="320" height="165" rx="16" fill="#eff6ff"/>
+            <!-- Desk -->
+            <rect x="18" y="132" width="284" height="11" rx="5" fill="#cbd5e1"/>
+            <rect x="36" y="143" width="12" height="14" rx="2" fill="#94a3b8"/>
+            <rect x="272" y="143" width="12" height="14" rx="2" fill="#94a3b8"/>
+            <!-- Tower PC -->
+            <rect x="224" y="42" width="58" height="90" rx="8" fill="#1e3a8a"/>
+            <rect x="233" y="52" width="40" height="7" rx="3" fill="#3b82f6"/>
+            <rect x="233" y="64" width="40" height="7" rx="3" fill="#3b82f6"/>
+            <circle cx="253" cy="96" r="11" fill="#0f172a" stroke="#60a5fa" stroke-width="2"/>
+            <rect x="248" y="91" width="10" height="10" rx="2" fill="#a78bfa"/>
+            <circle cx="238" cy="119" r="3" fill="#22c55e"/>
+            <rect x="248" y="116" width="22" height="6" rx="2" fill="#64748b"/>
+            <!-- Monitor -->
+            <rect x="64" y="28" width="136" height="82" rx="9" fill="#0f172a"/>
+            <rect x="71" y="35" width="122" height="66" rx="5" fill="#ffffff"/>
+            <!-- Inside Monitor UI -->
+            <rect x="79" y="43" width="34" height="16" rx="4" fill="#e0f2fe"/>
+            <rect x="118" y="43" width="34" height="16" rx="4" fill="#ede9fe"/>
+            <rect x="157" y="43" width="28" height="16" rx="4" fill="#ccfbf1"/>
+            <rect x="79" y="65" width="106" height="7" rx="3" fill="#dbeafe"/>
+            <rect x="79" y="77" width="76" height="7" rx="3" fill="#e2e8f0"/>
+            <rect x="79" y="88" width="52" height="6" rx="3" fill="#86efac"/>
+            <!-- Stand -->
+            <rect x="122" y="110" width="20" height="15" fill="#475569"/>
+            <rect x="104" y="124" width="56" height="8" rx="4" fill="#64748b"/>
+            <!-- Webcam -->
+            <circle cx="132" cy="24" r="5" fill="#1e293b"/>
+            <circle cx="132" cy="24" r="2" fill="#38bdf8"/>
+            <!-- Speaker -->
+            <rect x="30" y="84" width="24" height="48" rx="5" fill="#334155"/>
+            <circle cx="42" cy="98" r="6" fill="#0f172a" stroke="#64748b" stroke-width="1.5"/>
+            <circle cx="42" cy="117" r="7" fill="#0f172a" stroke="#64748b" stroke-width="1.5"/>
+            <!-- Keyboard & Mouse -->
+            <rect x="76" y="125" width="84" height="7" rx="3" fill="#475569"/>
+            <rect x="172" y="124" width="22" height="8" rx="4" fill="#2563eb"/>
+            <!-- Decorative gear/circuit nodes -->
+            <circle cx="38" cy="40" r="10" fill="#fef3c7" stroke="#f59e0b" stroke-width="1.5"/>
+            <path d="M35 40h6M38 37v6" stroke="#b45309" stroke-width="1.8" stroke-linecap="round"/>
+            <rect x="275" y="18" width="26" height="16" rx="5" fill="#dcfce7" stroke="#22c55e" stroke-width="1.5"/>
+            <path d="M282 26l4 4 7-7" fill="none" stroke="#15803d" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+          </svg>
+        </div>
+
+        <div class="meta-chips">
+          <span class="chip-lite">3 Tahap Misi</span>
+          <span class="chip-lite">Hint &amp; Suara</span>
+          <span class="chip-lite">Ringan di HP</span>
+          <span class="chip-lite">Simpan ke Sheet</span>
+        </div>
+      </div>
+
+      <!-- Resume Draft Banner -->
+      <div id="resume-banner" class="card" style="display:none;background:#eff6ff;border-color:#93c5fd;">
+        <div style="font-size:13.5px;font-weight:700;color:var(--navy);margin-bottom:4px;">Progres tersimpan ditemukan</div>
+        <p id="resume-text" style="font-size:12.5px;margin-bottom:10px;"></p>
+        <div class="btn-row">
+          <button id="btn-resume" type="button" class="btn btn-primary btn-sm">Lanjutkan</button>
+          <button id="btn-discard-draft" type="button" class="btn btn-outline btn-sm">Mulai Baru</button>
+        </div>
+      </div>
+
+      <!-- Locked Single-Attempt Card (SIAKAD Mode) -->
+      <div id="siakad-locked-card" class="card" style="display:none;background:#f0fdf4;border-color:#86efac;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:6px;">
+          <span class="badge badge-ok">Sudah Dikerjakan (1x)</span>
+          <span id="siakad-locked-score" style="font-size:15px;font-weight:800;color:#15803d;"></span>
+        </div>
+        <h2 style="font-size:16px;color:#14532d;margin-bottom:4px;">Simulasi Lab Komputer Virtual SK.1 Selesai</h2>
+        <p id="siakad-locked-text" style="font-size:13px;color:#166534;margin-bottom:0;">
+          Tugas simulasi ini hanya dapat dikerjakan 1 kali. Hasil pengerjaan Anda sudah tersimpan di SIAKAD Merdeka.
+        </p>
+      </div>
+
+      <div id="identity-card" class="card">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <h2 style="font-size:16px;margin:0;">Identitas Siswa (Individu)</h2>
+          <span id="siakad-mode-badge" class="badge badge-ok" style="display:none;">SIAKAD &bull; 1x Pengerjaan</span>
+        </div>
+        <input id="in-nisn" type="hidden" value="" />
+        <div class="field">
+          <label for="in-kelas">Pilih Kelas</label>
+          <select id="in-kelas" class="input-ctrl">
+            <option value="">-- Pilih Kelas --</option>
+            <option value="X-09">X-09</option>
+            <option value="X-10">X-10</option>
+            <option value="X-11">X-11</option>
+            <option value="X-12">X-12</option>
+          </select>
+          <div id="err-kelas" class="field-error">Mohon pilih kelas terlebih dahulu (X 09 sampai X 12).</div>
+        </div>
+        <div class="field">
+          <label for="in-nama">Nama Lengkap</label>
+          <input id="in-nama" class="input-ctrl" type="text" placeholder="Contoh: Raka Pratama" maxlength="60" autocomplete="name" />
+          <select id="in-nama-select" class="input-ctrl" style="display:none;" aria-label="Pilih nama lengkap siswa">
+            <option value="">-- Pilih Kelas Terlebih Dahulu --</option>
+          </select>
+          <div id="err-nama" class="field-error">Mohon isi atau pilih nama lengkap siswa.</div>
+        </div>
+        <p id="siakad-identity-note" style="display:none;font-size:12px;color:var(--muted);margin:-4px 0 10px;">
+          Data kelas dan nama disesuaikan dengan database siswa SIAKAD Merdeka. Simulasi ini hanya dapat dikerjakan <strong>1 kali</strong>.
+        </p>
+        <button id="btn-start" type="button" class="btn btn-primary btn-block" style="margin-top:4px;">
+          Mulai Praktikum &rarr;
+        </button>
+
+        <details class="acc">
+          <summary>
+            <span>Tujuan Pembelajaran &amp; 5 Indikator (IKTP)</span>
+            <span>&#9662;</span>
+          </summary>
+          <ul>
+            <li><strong>IKTP 1:</strong> Memahami pengertian <em>hardware</em>, <em>software</em>, dan <em>brainware</em> sebagai satu kesatuan.</li>
+            <li><strong>IKTP 2:</strong> Mengklasifikasikan <em>hardware</em> (<em>Input, Process, Output, Storage</em>) dan fungsinya.</li>
+            <li><strong>IKTP 3:</strong> Membedakan <em>software</em> (Sistem Operasi, Aplikasi, Utilitas/<em>Driver</em>) dan fungsinya.</li>
+            <li><strong>IKTP 4:</strong> Mengenali 5 peran <em>brainware</em> di lingkungan sekolah beserta tugasnya.</li>
+            <li><strong>IKTP 5:</strong> Mengaitkan ketiga komponen dalam alur kerja nyata &amp; memecahkan masalah dasar.</li>
+          </ul>
+        </details>
+      </div>
+
+      <div class="footer-note">
+        Guru Informatika &bull; SMA Negeri 1 Cililin &bull; Kab. Bandung Barat<br />
+        Semester Genap Tahun Ajaran 2026/2027
+      </div>
+    </section>
+
+    <!-- SCREEN 1: TAHAP 1 EKSPLORASI -->
+    <section id="screen-t1" class="screen">
+      <div class="card">
+        <div class="stage-head">
+          <div>
+            <span class="badge badge-navy" style="margin-bottom:4px;">Tahap 1 dari 3 &bull; Bobot 20%</span>
+            <h2>Eksplorasi Lab Virtual</h2>
+            <p style="font-size:13px;">Ketuk setiap komponen di ketiga tab untuk membuka fungsinya.</p>
+          </div>
+          <button type="button" class="btn btn-hint" onclick="showHint('t1')">Hint</button>
+        </div>
+
+        <div id="hint-t1" class="hint-box"></div>
+
+        <div class="tabs">
+          <button type="button" class="tab-btn active" id="tab-hw-btn" onclick="switchT1Tab('hw')">
+            <span>Hardware</span>
+            <span class="tab-count" id="cnt-hw">0/13</span>
+          </button>
+          <button type="button" class="tab-btn" id="tab-sw-btn" onclick="switchT1Tab('sw')">
+            <span>Software</span>
+            <span class="tab-count" id="cnt-sw">0/3</span>
+          </button>
+          <button type="button" class="tab-btn" id="tab-bw-btn" onclick="switchT1Tab('bw')">
+            <span>Brainware</span>
+            <span class="tab-count" id="cnt-bw">0/5</span>
+          </button>
+        </div>
+
+        <!-- TAB HARDWARE -->
+        <div id="pane-hw" class="tab-pane active">
+          <div class="lab-map">
+            <div style="font-size:11px;font-weight:700;color:var(--subtle);text-align:center;margin-bottom:4px;">
+              Ketuk perangkat pada meja lab atau daftar tombol di bawah
+            </div>
+            <svg viewBox="0 0 360 198" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Peta interaktif perangkat komputer lab">
+              <!-- Desk -->
+              <rect x="8" y="138" width="344" height="10" rx="5" fill="#cbd5e1"/>
+              <rect x="20" y="150" width="320" height="42" rx="10" fill="#f1f5f9" stroke="#e2e8f0"/>
+              <text x="180" y="164" text-anchor="middle" font-size="9" font-weight="700" fill="#475569">ISI DALAM CASING &amp; PENYIMPANAN EKSTERNAL</text>
+
+              <!-- Printer -->
+              <g class="svg-spot" id="spot-printer" onclick="selectHW('printer')">
+                <rect x="12" y="96" width="54" height="42" rx="5" fill="#e2e8f0" stroke="#64748b" stroke-width="1.5"/>
+                <rect x="22" y="86" width="34" height="14" rx="2" fill="#fff" stroke="#64748b" stroke-width="1.2"/>
+                <rect x="20" y="116" width="38" height="14" rx="2" fill="#334155"/>
+                <text x="39" y="110" text-anchor="middle" font-size="8" font-weight="700" fill="#0f766e">Printer</text>
+                <circle class="dot-done" cx="62" cy="96" r="5" fill="#15803d"/>
+              </g>
+
+              <!-- Speaker -->
+              <g class="svg-spot" id="spot-speaker" onclick="selectHW('speaker')">
+                <rect x="74" y="88" width="26" height="50" rx="5" fill="#334155" stroke="#475569" stroke-width="1.2"/>
+                <circle cx="87" cy="103" r="6" fill="#0f172a" stroke="#94a3b8"/>
+                <circle cx="87" cy="122" r="7" fill="#0f172a" stroke="#94a3b8"/>
+                <circle class="dot-done" cx="98" cy="88" r="5" fill="#15803d"/>
+              </g>
+
+              <!-- Webcam -->
+              <g class="svg-spot" id="spot-webcam" onclick="selectHW('webcam')">
+                <rect x="157" y="16" width="26" height="14" rx="5" fill="#0f172a" stroke="#475569"/>
+                <circle cx="170" cy="23" r="4" fill="#38bdf8"/>
+                <circle class="dot-done" cx="183" cy="16" r="5" fill="#15803d"/>
+              </g>
+
+              <!-- Monitor -->
+              <g class="svg-spot" id="spot-monitor" onclick="selectHW('monitor')">
+                <rect x="112" y="32" width="116" height="72" rx="7" fill="#0f172a" stroke="#334155" stroke-width="1.5"/>
+                <rect x="118" y="38" width="104" height="58" rx="4" fill="#dbeafe"/>
+                <text x="170" y="65" text-anchor="middle" font-size="10" font-weight="800" fill="#1e3a8a">Monitor</text>
+                <text x="170" y="78" text-anchor="middle" font-size="8" font-weight="600" fill="#0f766e">(Output)</text>
+                <rect x="160" y="104" width="20" height="12" fill="#475569"/>
+                <circle class="dot-done" cx="226" cy="34" r="5" fill="#15803d"/>
+              </g>
+
+              <!-- Microphone -->
+              <g class="svg-spot" id="spot-microphone" onclick="selectHW('microphone')">
+                <rect x="237" y="96" width="14" height="22" rx="7" fill="#0284c7" stroke="#0369a1" stroke-width="1.2"/>
+                <rect x="242" y="118" width="4" height="14" fill="#475569"/>
+                <rect x="234" y="131" width="20" height="5" rx="2.5" fill="#334155"/>
+                <circle class="dot-done" cx="252" cy="96" r="5" fill="#15803d"/>
+              </g>
+
+              <!-- Keyboard -->
+              <g class="svg-spot" id="spot-keyboard" onclick="selectHW('keyboard')">
+                <rect x="108" y="120" width="96" height="16" rx="4" fill="#475569" stroke="#1e293b"/>
+                <rect x="113" y="124" width="86" height="8" rx="2" fill="#e2e8f0"/>
+                <text x="156" y="131" text-anchor="middle" font-size="7" font-weight="800" fill="#0f172a">Keyboard</text>
+                <circle class="dot-done" cx="204" cy="120" r="5" fill="#15803d"/>
+              </g>
+
+              <!-- Mouse -->
+              <g class="svg-spot" id="spot-mouse" onclick="selectHW('mouse')">
+                <rect x="210" y="119" width="20" height="17" rx="8" fill="#0284c7" stroke="#0369a1"/>
+                <line x1="220" y1="121" x2="220" y2="127" stroke="#fff" stroke-width="1.5"/>
+                <circle class="dot-done" cx="230" cy="119" r="5" fill="#15803d"/>
+              </g>
+
+              <!-- PC Casing Outline -->
+              <rect x="270" y="42" width="76" height="96" rx="8" fill="#1e3a8a" stroke="#172554" stroke-width="1.5"/>
+              <text x="308" y="57" text-anchor="middle" font-size="8.5" font-weight="800" fill="#dbeafe">PC TOWER</text>
+              <g class="svg-spot" id="spot-cpu" onclick="selectHW('cpu')">
+                <rect x="280" y="64" width="56" height="20" rx="4" fill="#ede9fe" stroke="#6d28d9"/>
+                <text x="308" y="77" text-anchor="middle" font-size="8.5" font-weight="800" fill="#5b21b6">CPU</text>
+                <circle class="dot-done" cx="335" cy="64" r="5" fill="#15803d"/>
+              </g>
+              <g class="svg-spot" id="spot-ram" onclick="selectHW('ram')">
+                <rect x="280" y="88" width="56" height="18" rx="4" fill="#ede9fe" stroke="#6d28d9"/>
+                <text x="308" y="100" text-anchor="middle" font-size="8.5" font-weight="800" fill="#5b21b6">RAM</text>
+                <circle class="dot-done" cx="335" cy="88" r="5" fill="#15803d"/>
+              </g>
+              <g class="svg-spot" id="spot-motherboard" onclick="selectHW('motherboard')">
+                <rect x="280" y="110" width="56" height="20" rx="4" fill="#ede9fe" stroke="#6d28d9"/>
+                <text x="308" y="123" text-anchor="middle" font-size="7.5" font-weight="800" fill="#5b21b6">Mobo</text>
+                <circle class="dot-done" cx="335" cy="110" r="5" fill="#15803d"/>
+              </g>
+
+              <!-- Storage row -->
+              <g class="svg-spot" id="spot-ssd" onclick="selectHW('ssd')">
+                <rect x="34" y="170" width="88" height="18" rx="5" fill="#fef3c7" stroke="#d97706"/>
+                <text x="78" y="182" text-anchor="middle" font-size="8.5" font-weight="800" fill="#92400e">SSD (Storage)</text>
+                <circle class="dot-done" cx="121" cy="170" r="5" fill="#15803d"/>
+              </g>
+              <g class="svg-spot" id="spot-hdd" onclick="selectHW('hdd')">
+                <rect x="136" y="170" width="88" height="18" rx="5" fill="#fef3c7" stroke="#d97706"/>
+                <text x="180" y="182" text-anchor="middle" font-size="8.5" font-weight="800" fill="#92400e">HDD (Storage)</text>
+                <circle class="dot-done" cx="223" cy="170" r="5" fill="#15803d"/>
+              </g>
+              <g class="svg-spot" id="spot-flashdisk" onclick="selectHW('flashdisk')">
+                <rect x="238" y="170" width="88" height="18" rx="5" fill="#fef3c7" stroke="#d97706"/>
+                <text x="282" y="182" text-anchor="middle" font-size="8.5" font-weight="800" fill="#92400e">Flashdisk</text>
+                <circle class="dot-done" cx="325" cy="170" r="5" fill="#15803d"/>
+              </g>
+            </svg>
+          </div>
+
+          <div id="hw-chips-container"></div>
+          <div id="hw-detail" class="detail-box empty">
+            Pilih salah satu perangkat keras di atas untuk melihat kategori, fungsi, dan contoh penggunaannya di lab.
+          </div>
+
+          <div class="compare-box">
+            <strong>Pahami Bedanya: RAM vs SSD / HDD</strong>
+            <div class="compare-grid">
+              <div class="compare-col">
+                <strong style="color:var(--process-c);">RAM (Process / Sementara)</strong>
+                <div>Menyimpan data aplikasi yang <em>sedang dibuka</em>. Cepat sekali, tetapi kosong saat komputer dimatikan.</div>
+              </div>
+              <div class="compare-col">
+                <strong style="color:var(--storage-c);">SSD / HDD (Storage / Permanen)</strong>
+                <div>Menyimpan file tugas, foto, dan sistem operasi secara permanen walaupun komputer mati.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB SOFTWARE -->
+        <div id="pane-sw" class="tab-pane">
+          <p style="font-size:13px;">Ketuk <strong>3 lapisan perangkat lunak</strong> di bawah untuk melihat bagaimana <em>software</em> menjembatani manusia dan perangkat keras.</p>
+          <div class="layer-stack">
+            <div class="layer-cap">Pengguna (Brainware)</div>
+            <div class="layer-arrow">&uarr; &darr;</div>
+            <button type="button" class="layer-btn" id="sw-btn-app" onclick="selectSW('app')">
+              <div>
+                <div class="layer-title">1. Perangkat Lunak Aplikasi</div>
+                <div class="layer-sub">Word, Excel, Chrome, Canva</div>
+              </div>
+              <span class="badge badge-navy" id="sw-st-app">Belum</span>
+            </button>
+            <div class="layer-arrow">&uarr; &darr;</div>
+            <button type="button" class="layer-btn" id="sw-btn-util" onclick="selectSW('util')">
+              <div>
+                <div class="layer-title">2. Utilitas &amp; Device Driver</div>
+                <div class="layer-sub">Driver Printer, Antivirus, Disk Cleanup</div>
+              </div>
+              <span class="badge badge-navy" id="sw-st-util">Belum</span>
+            </button>
+            <div class="layer-arrow">&uarr; &darr;</div>
+            <button type="button" class="layer-btn" id="sw-btn-os" onclick="selectSW('os')">
+              <div>
+                <div class="layer-title">3. Sistem Operasi (OS)</div>
+                <div class="layer-sub">Windows 11, Linux Ubuntu, Android</div>
+              </div>
+              <span class="badge badge-navy" id="sw-st-os">Belum</span>
+            </button>
+            <div class="layer-arrow">&uarr; &darr;</div>
+            <div class="layer-cap">Perangkat Keras (Hardware)</div>
+          </div>
+          <div id="sw-detail" class="detail-box empty">
+            Ketuk salah satu lapisan perangkat lunak di atas untuk membaca penjelasan lengkapnya.
+          </div>
+        </div>
+
+        <!-- TAB BRAINWARE -->
+        <div id="pane-bw" class="tab-pane">
+          <p style="font-size:13px;">Ketuk <strong>5 peran pengguna (<em>brainware</em>)</strong> berikut untuk mengenali tugas masing-masing di lingkungan SMA Negeri 1 Cililin.</p>
+          <div id="bw-list" class="role-list"></div>
+          <div id="bw-detail" class="detail-box empty">
+            Ketuk salah satu kartu peran di atas untuk melihat tanggung jawab utamanya.
+          </div>
+        </div>
+      </div>
+
+      <div class="card card-soft">
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:700;margin-bottom:6px;">
+          <span>Progres Eksplorasi (T1)</span>
+          <span id="t1-total-label">0 / 21 Komponen</span>
+        </div>
+        <div class="mini-bar" style="margin-bottom:10px;">
+          <div id="t1-bar-fill" class="mini-bar-fill" style="width:0%;background:var(--primary);"></div>
+        </div>
+        <button id="btn-to-t2" type="button" class="btn btn-primary btn-block" onclick="tryGoToT2()" disabled>
+          Eksplorasi minimal 12/21 untuk lanjut
+        </button>
+      </div>
+    </section>
+
+    <!-- SCREEN 2: TAHAP 2 KLASIFIKASI -->
+    <section id="screen-t2" class="screen">
+      <div class="card">
+        <div class="stage-head">
+          <div>
+            <span class="badge badge-navy" style="margin-bottom:4px;">Tahap 2 dari 3 &bull; Bobot 40%</span>
+            <h2>Misi Klasifikasi Sentuh</h2>
+            <p style="font-size:13px;">Ketuk satu <strong>kartu item</strong>, lalu ketuk <strong>kotak kategori</strong> yang tepat.</p>
+          </div>
+          <button type="button" class="btn btn-hint" onclick="showHint('t2')">Hint</button>
+        </div>
+
+        <div id="hint-t2" class="hint-box"></div>
+
+        <div class="tabs">
+          <button type="button" class="tab-btn active" id="r-btn-1" onclick="switchRound(1)">
+            <span>Ronde 1: HW</span>
+            <span class="tab-count" id="cnt-r1">0/8</span>
+          </button>
+          <button type="button" class="tab-btn" id="r-btn-2" onclick="switchRound(2)">
+            <span>Ronde 2: SW</span>
+            <span class="tab-count" id="cnt-r2">0/6</span>
+          </button>
+          <button type="button" class="tab-btn" id="r-btn-3" onclick="switchRound(3)">
+            <span>Ronde 3: BW</span>
+            <span class="tab-count" id="cnt-r3">0/5</span>
+          </button>
+        </div>
+
+        <div id="t2-select-banner" class="select-banner">
+          Pilih salah satu item di bawah terlebih dahulu.
+        </div>
+
+        <div id="t2-feedback" class="feedback-bar"></div>
+
+        <div id="t2-pool" class="pool-grid"></div>
+        <div id="t2-slots" class="slots-grid"></div>
+
+        <div id="t2-round-done" class="card-soft" style="display:none;text-align:center;margin-top:12px;background:var(--ok-bg);border-color:var(--ok-border);">
+          <div style="font-size:14px;font-weight:800;color:var(--ok);margin-bottom:6px;" id="t2-round-done-msg">Ronde selesai!</div>
+          <button id="t2-round-next-btn" type="button" class="btn btn-success btn-sm" onclick="advanceFromRound()">Lanjut</button>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" class="btn btn-outline" onclick="goScreen('screen-t1')">&larr; Kembali T1</button>
+        <button id="btn-to-t3" type="button" class="btn btn-primary" onclick="goScreen('screen-t3')" disabled>
+          Tuntaskan 3 Ronde
+        </button>
+      </div>
+    </section>
+
+    <!-- SCREEN 3: TAHAP 3 KASUS & TROUBLESHOOTING -->
+    <section id="screen-t3" class="screen">
+      <div class="card">
+        <div class="stage-head">
+          <div>
+            <span class="badge badge-navy" style="margin-bottom:4px;">Tahap 3 dari 3 &bull; Bobot 40%</span>
+            <h2>Simulasi Kasus &amp; Perbaikan</h2>
+            <p style="font-size:13px;">Terapkan pemahamanmu pada 3 skenario nyata di SMAN 1 Cililin.</p>
+          </div>
+          <button type="button" class="btn btn-hint" onclick="showHint('t3')">Hint</button>
+        </div>
+
+        <div id="hint-t3" class="hint-box"></div>
+
+        <div class="mission-tabs">
+          <button type="button" class="tab-btn active" id="m-btn-a" onclick="switchMission('a')">
+            <span>3A: Alur</span>
+            <span class="tab-count" id="cnt-ma">Belum</span>
+          </button>
+          <button type="button" class="tab-btn" id="m-btn-b" onclick="switchMission('b')">
+            <span>3B: Aula</span>
+            <span class="tab-count" id="cnt-mb">0/3</span>
+          </button>
+          <button type="button" class="tab-btn" id="m-btn-c" onclick="switchMission('c')">
+            <span>3C: Lab Fix</span>
+            <span class="tab-count" id="cnt-mc">0/4</span>
+          </button>
+        </div>
+
+        <!-- Misi 3A -->
+        <div id="pane-ma" class="tab-pane active">
+          <h3>Misi 3A: Rakit Alur Pembuatan Poster Ekskul</h3>
+          <p style="font-size:12.5px;">Ketuk <strong>5 langkah secara berurutan</strong> mulai dari awal mengetik hingga poster tercetak untuk mading sekolah.</p>
+
+          <div id="seq-slots" class="seq-slots"></div>
+          <div id="seq-pool" class="seq-pool"></div>
+          <div id="seq-feedback" class="feedback-bar"></div>
+
+          <div class="btn-row" id="seq-controls">
+            <button type="button" class="btn btn-outline btn-sm" onclick="undoSeq()">Urungkan</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="resetSeq()">Acak Ulang</button>
+            <button id="btn-check-seq" type="button" class="btn btn-primary btn-sm" onclick="checkSeq()" disabled>Periksa Urutan</button>
+          </div>
+          <div id="seq-next-wrap" style="display:none;margin-top:10px;">
+            <button type="button" class="btn btn-success btn-block btn-sm" onclick="switchMission('b')">Lanjut ke Misi 3B &rarr;</button>
+          </div>
+        </div>
+
+        <!-- Misi 3B -->
+        <div id="pane-mb" class="tab-pane">
+          <h3>Misi 3B: Pemetaan Pentas Seni Aula</h3>
+          <p style="font-size:12.5px;">Pada pentas seni SMAN 1 Cililin, cocokkan tiap peristiwa dengan kelompok komponen dan fungsi yang paling tepat.</p>
+          <div id="mb-list"></div>
+          <div id="mb-next-wrap" style="display:none;margin-top:6px;">
+            <button type="button" class="btn btn-success btn-block btn-sm" onclick="switchMission('c')">Lanjut ke Misi 3C (Troubleshooting) &rarr;</button>
+          </div>
+        </div>
+
+        <!-- Misi 3C -->
+        <div id="pane-mc" class="tab-pane">
+          <h3>Misi 3C: Lab Troubleshooting (4 Kasus)</h3>
+          <p style="font-size:12.5px;">Diagnosis akar masalah dan pilih tindakan paling tepat untuk setiap gangguan komputer di sekolah.</p>
+          <div id="mc-list"></div>
+        </div>
+      </div>
+
+      <div class="btn-row">
+        <button type="button" class="btn btn-outline" onclick="goScreen('screen-t2')">&larr; Kembali T2</button>
+        <button id="btn-to-result" type="button" class="btn btn-navy" onclick="openResults()" disabled>
+          Selesaikan 3 Misi
+        </button>
+      </div>
+    </section>
+
+    <!-- SCREEN 4: HASIL & KIRIM KE GOOGLE SHEET -->
+    <section id="screen-result" class="screen">
+      <div class="card score-hero">
+        <span class="badge badge-navy">Laporan Ketercapaian TP SK.1</span>
+        <h2 id="res-greeting" style="margin-top:8px;">Hasil Praktikum</h2>
+        <p id="res-ident" style="font-size:13px;"></p>
+
+        <div class="ring-wrap">
+          <svg viewBox="0 0 136 136">
+            <circle cx="68" cy="68" r="56" fill="none" stroke="#e2e8f0" stroke-width="12"/>
+            <circle id="res-ring" cx="68" cy="68" r="56" fill="none" stroke="#2563eb" stroke-width="12"
+              stroke-linecap="round" stroke-dasharray="351.86" stroke-dashoffset="351.86" />
+          </svg>
+          <div class="ring-center">
+            <span id="res-total" class="ring-num">0</span>
+            <span class="ring-lbl">Total Skor</span>
+          </div>
+        </div>
+
+        <span id="res-kktp-badge" class="badge badge-ok" style="font-size:13px;padding:6px 14px;">-</span>
+
+        <div class="stat-grid">
+          <div class="stat-tile">
+            <small>IKTP Tercapai</small>
+            <strong id="res-iktp-count">0/5</strong>
+          </div>
+          <div class="stat-tile">
+            <small>Durasi Belajar</small>
+            <strong id="res-durasi">-</strong>
+          </div>
+          <div class="stat-tile">
+            <small>Hint Digunakan</small>
+            <strong id="res-hints">0 kali</strong>
+          </div>
+          <div class="stat-tile">
+            <small>Salah Percobaan</small>
+            <strong id="res-salah">0 kali</strong>
+          </div>
+        </div>
+      </div>
+
+      <!-- PANEL KIRIM HASIL -->
+      <div class="sheet-panel">
+        <div id="submit-panel-title" style="font-size:14px;font-weight:800;color:var(--navy);margin-bottom:4px;">
+          Simpan Hasil ke Rekap Guru (Google Sheet)
+        </div>
+        <p id="submit-panel-desc" style="font-size:12.5px;margin-bottom:10px;">
+          Tekan tombol di bawah sekali saja setelah selesai agar nilaimu tercatat otomatis.
+        </p>
+        <button id="btn-kirim-sheet" type="button" class="btn btn-primary btn-block" onclick="kirimKeGoogleSheet()">
+          Kirim Hasil ke Google Sheet
+        </button>
+        <p id="status-kirim" class="sheet-status">
+          Siap dikirim. Simpan screenshot layar ini sebagai cadangan bila jaringan sekolah sedang padat.
+        </p>
+      </div>
+
+      <div class="card">
+        <h3>Rincian Nilai per Tahap</h3>
+        <div class="breakdown-row">
+          <div class="breakdown-head">
+            <span>Tahap 1: Eksplorasi (20%)</span>
+            <span id="res-t1-val">0</span>
+          </div>
+          <div class="mini-bar"><div id="res-t1-bar" class="mini-bar-fill" style="width:0%;background:#0284c7;"></div></div>
+        </div>
+        <div class="breakdown-row">
+          <div class="breakdown-head">
+            <span>Tahap 2: Klasifikasi (40%)</span>
+            <span id="res-t2-val">0</span>
+          </div>
+          <div class="mini-bar"><div id="res-t2-bar" class="mini-bar-fill" style="width:0%;background:#6d28d9;"></div></div>
+        </div>
+        <div class="breakdown-row" style="margin-bottom:0;">
+          <div class="breakdown-head">
+            <span>Tahap 3: Kasus &amp; Perbaikan (40%)</span>
+            <span id="res-t3-val">0</span>
+          </div>
+          <div class="mini-bar"><div id="res-t3-bar" class="mini-bar-fill" style="width:0%;background:#0f766e;"></div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3>Checklist 5 Indikator (IKTP)</h3>
+        <div id="res-iktp-list" class="iktp-list"></div>
+      </div>
+
+      <div class="card card-soft">
+        <div class="btn-row">
+          <button id="btn-copy-summary" type="button" class="btn btn-outline btn-sm" onclick="copySummary()">Salin Ringkasan Teks</button>
+          <button id="btn-restart-sim" type="button" class="btn btn-outline btn-sm" onclick="openRestartModal()">Ulangi Simulasi</button>
+        </div>
+        <div id="copy-feedback" class="feedback-bar" style="margin-bottom:0;"></div>
+      </div>
+
+      <div class="footer-note">
+        Simulasi Lab Komputer Virtual SK.1 (V2) &bull; SMA Negeri 1 Cililin
+      </div>
+    </section>
+  </main>
+
+  <!-- CUSTOM IN-PAGE MODAL (Google Sites Iframe Safe) -->
+  <div id="modal-bg" class="modal-backdrop" role="dialog" aria-modal="true">
+    <div class="modal-card">
+      <h3 id="modal-title" style="margin-bottom:6px;color:var(--navy);">Konfirmasi</h3>
+      <p id="modal-body" style="font-size:13.5px;margin-bottom:14px;"></p>
+      <div class="btn-row">
+        <button id="modal-cancel" type="button" class="btn btn-outline btn-sm" onclick="closeModal()">Batal</button>
+        <button id="modal-confirm" type="button" class="btn btn-primary btn-sm">Lanjut</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // PENGATURAN GURU: TEMPEL URL WEB APP APPS SCRIPT (berakhiran /exec) DI SINI
+    // Langkah: Google Sheet -> Ekstensi -> Apps Script -> Terapkan -> Aplikasi Web
+    //          (Jalankan sebagai: Saya | Akses: Siapa saja) -> salin URL /exec
+    // =========================================================================
+    const SCRIPT_URL = 'TEMPEL_URL_WEB_APP_EXEC_DI_SINI';
+
+    const DEFAULT_STORAGE_KEY = 'sman1cililin_lab_sk1_v2';
+    let STORAGE_KEY = DEFAULT_STORAGE_KEY;
+
+    // SIAKAD Merdeka integration state (active only when embedded in same-origin parent iframe)
+    const siakad = {
+      active: false,
+      assignmentId: '',
+      assignmentTitle: '',
+      lockedToStudent: false,
+      alreadySubmitted: false,
+      classes: [],
+      sending: false,
+      sent: false
+    };
+
+    // -------------------------------------------------------------------------
+    // DATA MATERI (Selaras dengan LKPD & 5 IKTP SK.1)
+    // -------------------------------------------------------------------------
+    const HW_DATA = [
+      { id: 'keyboard', name: 'Keyboard', cat: 'Input', badge: 'badge-input', fungsi: 'Memasukkan data berupa huruf, angka, simbol, dan perintah tombol pintas ke komputer.', contoh: 'Mengetik laporan praktikum atau menekan Ctrl+Shift+Esc untuk membuka Task Manager.', fakta: 'Setiap tombol mengirim kode sinyal elektronik ke sistem komputer.' },
+      { id: 'mouse', name: 'Mouse', cat: 'Input', badge: 'badge-input', fungsi: 'Menggerakkan kursor dan memilih objek, ikon, maupun menu pada layar.', contoh: 'Mengklik menu cetak atau mengatur tata letak poster ekstrakurikuler.', fakta: 'Mouse optik modern menggunakan sensor cahaya LED untuk membaca gerakan.' },
+      { id: 'microphone', name: 'Microphone', cat: 'Input', badge: 'badge-input', fungsi: 'Menangkap gelombang suara dari luar dan mengubahnya menjadi data audio digital.', contoh: 'Digunakan pengurus OSIS saat rapat daring atau merekam narasi presentasi.', fakta: 'Sering tertukar dengan speaker—microphone memasukkan suara, bukan mengeluarkannya.' },
+      { id: 'webcam', name: 'Webcam', cat: 'Input', badge: 'badge-input', fungsi: 'Menangkap gambar diam maupun video secara langsung ke dalam komputer.', contoh: 'Menampilkan wajah peserta saat diskusi online atau memindai kartu/dokumen.', fakta: 'Membutuhkan izin akses dari Sistem Operasi dan driver agar aman dari penyalahgunaan.' },
+
+      { id: 'cpu', name: 'CPU (Processor)', cat: 'Process', badge: 'badge-process', fungsi: 'Otak komputer yang menjalankan instruksi program, perhitungan, dan logika data.', contoh: 'Menjalankan proses pengurutan angka saat mengolah rekap data pentas seni.', fakta: 'Kecepatannya sering diukur dalam GHz (miliaran siklus per detik).' },
+      { id: 'ram', name: 'RAM', cat: 'Process', badge: 'badge-process', fungsi: 'Memori kerja sementara yang menampung data dan aplikasi yang sedang aktif berjalan.', contoh: 'Membuka banyak tab browser sekaligus aplikasi desain tanpa lag.', fakta: 'Bersifat volatile: isinya langsung hilang begitu aliran listrik dimatikan.' },
+      { id: 'motherboard', name: 'Motherboard', cat: 'Process', badge: 'badge-process', fungsi: 'Papan sirkuit utama yang menghubungkan CPU, RAM, penyimpanan, dan seluruh port perangkat.', contoh: 'Jalur komunikasi internal antara keyboard USB, CPU, RAM, dan SSD di PC lab.', fakta: 'Menjadi penentu jenis prosesor, kapasitas RAM maksimal, dan port yang kompatibel.' },
+
+      { id: 'monitor', name: 'Monitor', cat: 'Output', badge: 'badge-output', fungsi: 'Menampilkan hasil pemrosesan komputer dalam bentuk visual (teks, gambar, video).', contoh: 'Menampilkan antarmuka sistem operasi dan grafik hasil rekap siswa.', fakta: 'Kualitas ketajamannya ditentukan oleh resolusi (piksel) dan ukuran layar.' },
+      { id: 'speaker', name: 'Speaker', cat: 'Output', badge: 'badge-output', fungsi: 'Mengubah data audio digital menjadi suara yang dapat didengar pengguna.', contoh: 'Memutar suara narator video pembelajaran atau arahan pembina OSIS.', fakta: 'Merupakan pasangan output dari perangkat input microphone.' },
+      { id: 'printer', name: 'Printer', cat: 'Output', badge: 'badge-output', fungsi: 'Mencetak dokumen maupun grafik digital menjadi salinan fisik (hard copy) di kertas.', contoh: 'Mencetak poster kegiatan mading dan surat keterangan siswa di ruang TU.', fakta: 'Wajib memiliki device driver serta tinta/toner agar hasil cetak muncul.' },
+
+      { id: 'ssd', name: 'SSD', cat: 'Storage', badge: 'badge-storage', fungsi: 'Media penyimpanan permanen berkecepatan tinggi berbasis chip flash tanpa piringan berputar.', contoh: 'Menyimpan Sistem Operasi, aplikasi lab, dan file tugas agar booting sangat cepat.', fakta: 'Lebih tahan guncangan dan jauh lebih cepat dibanding HDD.' },
+      { id: 'hdd', name: 'HDD', cat: 'Storage', badge: 'badge-storage', fungsi: 'Media penyimpanan permanen berkapasitas besar menggunakan piringan magnetik berputar.', contoh: 'Menyimpan arsip dokumen sekolah berukuran besar dalam waktu lama.', fakta: 'Harga per GB relatif ekonomis, tetapi lebih sensitif terhadap benturan.' },
+      { id: 'flashdisk', name: 'Flashdisk', cat: 'Storage', badge: 'badge-storage', fungsi: 'Media penyimpanan eksternal portabel untuk memindahkan file antar komputer.', contoh: 'Memindahkan bahan presentasi kelompok dari rumah ke PC laboratorium.', fakta: 'Terhubung melalui port USB dan praktis dibawa tanpa daya listrik tambahan.' }
+    ];
+
+    const SW_DATA = {
+      app: {
+        title: 'Perangkat Lunak Aplikasi',
+        fungsi: 'Membantu pengguna menyelesaikan pekerjaan atau tugas spesifik sehari-hari.',
+        contoh: 'Microsoft Word, Microsoft Excel, Google Sheets, Google Chrome, Canva, VS Code.',
+        keterkaitan: 'Berjalan di atas Sistem Operasi. Tanpa aplikasi khusus, pekerjaan seperti mengolah grafik atau desain poster tidak dapat dilakukan secara optimal.'
+      },
+      util: {
+        title: 'Utilitas & Device Driver',
+        fungsi: 'Merawat performa sistem, menjaga keamanan, dan menerjemahkan komunikasi antara Sistem Operasi dengan perangkat keras tertentu.',
+        contoh: 'Device Driver Printer/HDMI/Audio, Antivirus (Windows Defender), Disk Cleanup, WinZip/7-Zip.',
+        keterkaitan: 'Printer baru bisa menyala lampunya, tetapi tidak akan mencetak sebelum driver resminya terpasang dan dikenali Sistem Operasi.'
+      },
+      os: {
+        title: 'Sistem Operasi (OS)',
+        fungsi: 'Pengelola utama seluruh sumber daya komputer (CPU, RAM, penyimpanan, dan antarmuka) agar aplikasi bisa berjalan tertib.',
+        contoh: 'Microsoft Windows 11, Linux Ubuntu, macOS, Android, iOS.',
+        keterkaitan: 'Menjadi fondasi antara hardware dan aplikasi. Tanpa OS, perangkat keras hanyalah mesin kosong yang tidak bisa digunakan siswa.'
+      }
+    };
+
+    const BW_DATA = [
+      { id: 'user', code: 'EU', color: '#0284c7', bg: '#e0f2fe', title: 'End User (Pengguna Akhir)', tugas: 'Mengoperasikan komputer/aplikasi jadi untuk menyelesaikan kebutuhan belajar atau kerja pribadi.', contoh: 'Siswa kelas X SMAN 1 Cililin mengetik laporan praktikum untuk dikumpulkan ke guru.' },
+      { id: 'operator', code: 'OP', color: '#0f766e', bg: '#ccfbf1', title: 'Operator Komputer', tugas: 'Menjalankan penginputan data harian, pengolahan rutin, dan pencetakan dokumen sesuai prosedur.', contoh: 'Staf Tata Usaha (TU) menginput data absensi dan mencetak surat keterangan siswa setiap hari.' },
+      { id: 'programmer', code: 'PR', color: '#6d28d9', bg: '#ede9fe', title: 'Programmer', tugas: 'Merancang logika dan menulis kode program untuk membangun perangkat lunak atau sistem web.', contoh: 'Pengembang menulis kode untuk membuat aplikasi perpustakaan digital sekolah.' },
+      { id: 'teknisi', code: 'TK', color: '#b45309', bg: '#fef3c7', title: 'Teknisi Komputer', tugas: 'Memeriksa kerusakan fisik, merawat perangkat keras, mengganti suku cadang, dan memperbaiki kabel.', contoh: 'Petugas memperbaiki kabel LAN lab yang putus dan mengganti mouse rusak.' },
+      { id: 'sysadmin', code: 'SA', color: '#1e3a8a', bg: '#e0e7ff', title: 'System Administrator', tugas: 'Mengelola server, keamanan jaringan, pencadangan data, serta hak akses akun pengguna.', contoh: 'Pengelola IT mengatur keamanan server, akun guru/siswa, dan akses Wi-Fi sekolah.' }
+    ];
+
+    const T2_ROUNDS = {
+      1: {
+        title: 'Hardware',
+        colsClass: '',
+        slots: [
+          { key: 'Input', label: 'Input', sub: 'Masukan data', cls: 'var(--input-c)' },
+          { key: 'Process', label: 'Process', sub: 'Pemrosesan / kerja', cls: 'var(--process-c)' },
+          { key: 'Output', label: 'Output', sub: 'Keluaran informasi', cls: 'var(--output-c)' },
+          { key: 'Storage', label: 'Storage', sub: 'Simpan permanen', cls: 'var(--storage-c)' }
+        ],
+        items: [
+          { id: 'h1', label: 'Keyboard', answer: 'Input', hint: 'Dipakai untuk mengetikkan huruf dan perintah ke komputer.' },
+          { id: 'h2', label: 'Webcam', answer: 'Input', hint: 'Menangkap video/wajah dari luar untuk masuk ke komputer.' },
+          { id: 'h3', label: 'Microphone', answer: 'Input', hint: 'Memasukkan gelombang suara ke dalam sistem komputer.' },
+          { id: 'h4', label: 'CPU', answer: 'Process', hint: 'Otak komputer yang mengolah instruksi dan perhitungan.' },
+          { id: 'h5', label: 'RAM', answer: 'Process', hint: 'Memori sementara pendukung proses aplikasi yang sedang aktif.' },
+          { id: 'h6', label: 'Speaker', answer: 'Output', hint: 'Mengeluarkan data audio digital menjadi suara.' },
+          { id: 'h7', label: 'Printer', answer: 'Output', hint: 'Mengeluarkan hasil dokumen dalam bentuk cetak kertas.' },
+          { id: 'h8', label: 'SSD', answer: 'Storage', hint: 'Menyimpan file dan sistem secara permanen walau listrik mati.' }
+        ]
+      },
+      2: {
+        title: 'Software',
+        colsClass: 'cols-1',
+        slots: [
+          { key: 'OS', label: 'Sistem Operasi (OS)', sub: 'Pengelola utama hardware & fondasi', cls: 'var(--navy)' },
+          { key: 'App', label: 'Perangkat Lunak Aplikasi', sub: 'Tugas spesifik pengguna sehari-hari', cls: 'var(--process-c)' },
+          { key: 'Util', label: 'Utilitas / Device Driver', sub: 'Penghubung perangkat & perawatan sistem', cls: 'var(--output-c)' }
+        ],
+        items: [
+          { id: 's1', label: 'Microsoft Windows 11', answer: 'OS', hint: 'Mengatur seluruh perangkat keras dan menjadi dasar aplikasi di PC.' },
+          { id: 's2', label: 'Linux Ubuntu', answer: 'OS', hint: 'Sistem operasi open-source untuk komputer maupun server.' },
+          { id: 's3', label: 'Android', answer: 'OS', hint: 'Sistem operasi utama yang menjalankan smartphone.' },
+          { id: 's4', label: 'Google Chrome', answer: 'App', hint: 'Program spesifik untuk menjelajah halaman web di internet.' },
+          { id: 's5', label: 'Microsoft Excel', answer: 'App', hint: 'Program pengolah angka untuk membuat tabel dan grafik.' },
+          { id: 's6', label: 'Device Driver Printer', answer: 'Util', hint: 'Program kecil penghubung agar Sistem Operasi mengenali printer.' }
+        ]
+      },
+      3: {
+        title: 'Brainware',
+        colsClass: 'cols-1',
+        slots: [
+          { key: 'user', label: 'End User', sub: 'Pemakai akhir untuk kebutuhan pribadi/belajar', cls: 'var(--input-c)' },
+          { key: 'operator', label: 'Operator', sub: 'Input & cetak data rutin sesuai prosedur', cls: 'var(--output-c)' },
+          { key: 'programmer', label: 'Programmer', sub: 'Menulis kode membangun aplikasi/web', cls: 'var(--process-c)' },
+          { key: 'teknisi', label: 'Teknisi Komputer', sub: 'Perbaikan fisik, kabel, & suku cadang', cls: 'var(--storage-c)' },
+          { key: 'sysadmin', label: 'System Administrator', sub: 'Keamanan server, akun, & hak akses jaringan', cls: 'var(--navy)' }
+        ],
+        items: [
+          { id: 'b1', label: 'Siswa mengetik laporan praktikum untuk dikumpulkan ke guru.', answer: 'user', hint: 'Ia memakai aplikasi jadi untuk menyelesaikan tugas belajarnya sendiri.' },
+          { id: 'b2', label: 'Staf TU menginput absensi dan mencetak surat keterangan setiap hari.', answer: 'operator', hint: 'Fokus pada pekerjaan input data dan pencetakan rutin harian.' },
+          { id: 'b3', label: 'Pengembang menulis kode aplikasi perpustakaan digital sekolah.', answer: 'programmer', hint: 'Membuat aplikasi baru dengan bahasa pemrograman.' },
+          { id: 'b4', label: 'Petugas memperbaiki kabel jaringan lab putus dan ganti mouse rusak.', answer: 'teknisi', hint: 'Menangani kerusakan perangkat fisik (hardware) secara langsung.' },
+          { id: 'b5', label: 'Pengelola menjaga keamanan server & hak akses akun guru/siswa.', answer: 'sysadmin', hint: 'Mengontrol izin akses, akun, dan stabilitas jaringan/server sekolah.' }
+        ]
+      }
+    };
+
+    const SEQ_CORRECT = [
+      { id: 'q1', text: 'Brainware (siswa) membuka aplikasi desain dan memasukkan ide lewat keyboard & mouse (Input).' },
+      { id: 'q2', text: 'Sistem Operasi meneruskan perintah serta mengelola ruang kerja di RAM dan CPU (Process).' },
+      { id: 'q3', text: 'Aplikasi desain mengolah tata letak poster lalu menyimpan berkas ke SSD (Storage).' },
+      { id: 'q4', text: 'Device Driver Printer menerjemahkan berkas poster agar dikenali oleh printer (Utilitas/Driver).' },
+      { id: 'q5', text: 'Printer (Output) mencetak poster ke kertas untuk dipasang di mading sekolah.' }
+    ];
+
+    const MB_DATA = [
+      {
+        id: 'm1',
+        prompt: '1. Proyektor HDMI menampilkan grafik jumlah peserta di layar aula sekolah.',
+        hint: 'Proyektor mengeluarkan informasi visual ke layar besar untuk dilihat hadirin.',
+        options: ['Hardware: Output', 'Hardware: Input', 'Software: Sistem Operasi', 'Brainware: Teknisi'],
+        correct: 0,
+        explain: 'Benar! Proyektor menerima sinyal dari laptop dan menampilkannya secara visual sebagai perangkat Output.'
+      },
+      {
+        id: 'm2',
+        prompt: '2. Aplikasi Google Sheets / Excel mengolah rekap kehadiran menjadi grafik batang.',
+        hint: 'Ini bukan benda fisik maupun manusia, melainkan program tugas khusus.',
+        options: ['Hardware: Storage', 'Software: Aplikasi', 'Software: Device Driver', 'Brainware: Operator'],
+        correct: 1,
+        explain: 'Benar! Google Sheets/Excel adalah Perangkat Lunak Aplikasi pengolah angka.'
+      },
+      {
+        id: 'm3',
+        prompt: '3. Panitia meja registrasi menginput dan merekap data kehadiran peserta secara rutin.',
+        hint: 'Ini adalah peran manusia yang menjalankan penginputan data harian sesuai prosedur.',
+        options: ['Brainware: Programmer', 'Brainware: Teknisi', 'Brainware: Operator', 'Hardware: Input'],
+        correct: 2,
+        explain: 'Benar! Panitia registrasi berperan sebagai Operator karena menginput dan merekap data rutin.'
+      }
+    ];
+
+    const MC_DATA = [
+      {
+        id: 'c1',
+        title: 'Kasus 1: Printer Baru Tidak Terdeteksi (Ruang TU)',
+        desc: 'Kabel USB sudah terpasang dan lampu indikator printer menyala, tetapi dokumen belum dapat dicetak dan komputer belum mengenali printer tersebut.',
+        hint: 'Masalahnya bukan di kabel atau kertas—Sistem Operasi belum punya "penerjemah" khusus untuk printer baru ini.',
+        svg: '<svg width="240" height="62" viewBox="0 0 240 62"><rect x="18" y="12" width="56" height="36" rx="5" fill="#1e293b"/><rect x="23" y="17" width="46" height="24" rx="2" fill="#fee2e2"/><text x="46" y="33" text-anchor="middle" font-size="9" font-weight="800" fill="#be123c">NO USB</text><line x1="74" y1="32" x2="152" y2="32" stroke="#64748b" stroke-width="3" stroke-dasharray="6 4"/><rect x="152" y="16" width="66" height="32" rx="5" fill="#cbd5e1" stroke="#475569"/><rect x="164" y="8" width="42" height="12" rx="2" fill="#fff" stroke="#64748b"/><circle cx="206" cy="28" r="4" fill="#22c55e"/><text x="185" y="42" text-anchor="middle" font-size="8" font-weight="700" fill="#0f172a">Printer</text></svg>',
+        options: [
+          'Mengganti monitor dengan ukuran layar lebih besar',
+          'Memasang Device Driver printer dari situs resmi produsen',
+          'Menghapus seluruh file dokumen pada SSD komputer',
+          'Menambah kapasitas speaker eksternal'
+        ],
+        correct: 1,
+        explain: 'Tepat! Device Driver bertugas menjembatani Sistem Operasi agar mengenali perangkat keras baru seperti printer.'
+      },
+      {
+        id: 'c2',
+        title: 'Kasus 2: Laptop Lambat Saat Multitasking (Lab Komputer)',
+        desc: 'Ketika siswa membuka banyak tab Chrome dan aplikasi desain bersamaan, laptop sangat lambat. Namun kapasitas ruang simpan SSD masih lega (kosong 120 GB).',
+        hint: 'Ruang simpan permanen (SSD) masih lega; masalah ada pada memori kerja sementara saat banyak aplikasi dibuka.',
+        svg: '<svg width="240" height="62" viewBox="0 0 240 62"><rect x="28" y="14" width="90" height="34" rx="5" fill="#ede9fe" stroke="#6d28d9"/><text x="73" y="28" text-anchor="middle" font-size="9" font-weight="800" fill="#5b21b6">RAM: 98%</text><rect x="38" y="34" width="70" height="7" rx="3" fill="#e2e8f0"/><rect x="38" y="34" width="68" height="7" rx="3" fill="#be123c"/><rect x="132" y="14" width="84" height="34" rx="5" fill="#fef3c7" stroke="#d97706"/><text x="174" y="28" text-anchor="middle" font-size="9" font-weight="800" fill="#92400e">SSD: 35%</text><rect x="142" y="34" width="64" height="7" rx="3" fill="#e2e8f0"/><rect x="142" y="34" width="22" height="7" rx="3" fill="#15803d"/></svg>',
+        options: [
+          'Tutup tab/aplikasi tidak terpakai atau tingkatkan kapasitas RAM',
+          'Ganti keyboard dengan tombol mekanik',
+          'Pasang flashdisk untuk menggantikan fungsi webcam',
+          'Matikan fitur cetak pada printer lab'
+        ],
+        correct: 0,
+        explain: 'Tepat! RAM (memori sementara pendukung Process) penuh saat multitasking sehingga menaikkan kapasitas RAM atau mengurangi aplikasi aktif adalah solusi utamanya.'
+      },
+      {
+        id: 'c3',
+        title: 'Kasus 3: Layar Proyektor Aula "No Signal" (Pentas Seni)',
+        desc: 'Grafik jumlah peserta tampil normal di layar laptop panitia, tetapi layar besar proyektor di aula gelap dengan tulisan "No Signal".',
+        hint: 'Data sudah selesai diproses di laptop; yang terputus adalah jalur penghubung ke perangkat Output eksternal.',
+        svg: '<svg width="240" height="62" viewBox="0 0 240 62"><rect x="16" y="15" width="58" height="34" rx="4" fill="#dbeafe" stroke="#2563eb"/><text x="45" y="35" text-anchor="middle" font-size="8" font-weight="800" fill="#1e3a8a">Grafik OK</text><line x1="74" y1="32" x2="108" y2="32" stroke="#be123c" stroke-width="3"/><text x="122" y="36" text-anchor="middle" font-size="14" font-weight="900" fill="#be123c">&times;</text><line x1="136" y1="32" x2="162" y2="32" stroke="#be123c" stroke-width="3"/><rect x="162" y="10" width="62" height="42" rx="4" fill="#0f172a"/><text x="193" y="34" text-anchor="middle" font-size="8" font-weight="800" fill="#fca5a5">No Signal</text></svg>',
+        options: [
+          'Mengetik ulang seluruh data peserta dari awal',
+          'Mengganti RAM laptop dengan yang baru',
+          'Memeriksa koneksi kabel HDMI (jalur Output) & mode proyeksi layar',
+          'Memasang ulang Google Sheets pada laptop'
+        ],
+        correct: 2,
+        explain: 'Tepat! Pemrosesan dan penyimpanan di laptop aman, tetapi jalur ke perangkat Output (proyektor lewat kabel HDMI) terputus atau belum dipilih mode duplikatnya.'
+      },
+      {
+        id: 'c4',
+        title: 'Kasus 4: Hasil Cetak Kertas Keluar Kosong (Lab Komputer)',
+        desc: 'Perintah Print berhasil dikirim tanpa error, kertas ditarik dan keluar dengan lancar dari printer, tetapi permukaan kertas tetap putih bersih.',
+        hint: 'Software dan sinyal sudah sampai ke printer; cek bagian fisik habis pakai pada perangkat Output cetak ini.',
+        svg: '<svg width="240" height="62" viewBox="0 0 240 62"><rect x="46" y="14" width="68" height="34" rx="5" fill="#cbd5e1" stroke="#475569"/><rect x="58" y="34" width="44" height="20" rx="2" fill="#ffffff" stroke="#94a3b8"/><text x="80" y="27" text-anchor="middle" font-size="8" font-weight="800" fill="#0f172a">Tinta 0%</text><rect x="136" y="18" width="84" height="26" rx="6" fill="#fef3c7" stroke="#d97706"/><text x="178" y="34" text-anchor="middle" font-size="9" font-weight="800" fill="#92400e">Kertas Kosong!</text></svg>',
+        options: [
+          'Menyimpan ulang file laporan ke dalam flashdisk',
+          'Memeriksa dan mengisi ulang tinta/toner pada printer (Output)',
+          'Mengganti mouse lab karena tidak merespons',
+          'Mengubah nama akun End User siswa'
+        ],
+        correct: 1,
+        explain: 'Tepat! Gangguan berada pada perangkat Output (tinta/toner printer habis) sehingga data gagal tercetak pada media kertas.'
+      }
+    ];
+
+    // -------------------------------------------------------------------------
+    // STATE APLIKASI
+    // -------------------------------------------------------------------------
+    function freshState() {
+      return {
+        nama: '',
+        kelas: '',
+        nisn: '',
+        studentId: '',
+        classId: '',
+        screen: 'screen-welcome',
+        startTime: null,
+        endTime: null,
+        soundOn: true,
+        hints: 0,
+        totalSalah: 0,
+        // T1
+        t1Tab: 'hw',
+        exploredHW: [],
+        exploredSW: [],
+        exploredBW: [],
+        // T2
+        t2Round: 1,
+        t2SelectedId: null,
+        t2Placed: {},     // itemId -> true
+        t2Attempts: {},   // itemId -> number of attempts when solved or current mistakes
+        t2Credit: {},     // itemId -> 1.0 | 0.6 | 0.3
+        // T3
+        t3Mission: 'a',
+        seqOrder: ['q3', 'q1', 'q5', 'q2', 'q4'],
+        seqPicked: [],
+        seqWrongChecks: 0,
+        seqSolved: false,
+        mbAnswers: {},    // id -> { solved: bool, mistakes: num, credit: num }
+        mcAnswers: {},    // id -> { solved: bool, mistakes: num, credit: num }
+        // Sheet
+        sheetSent: false
+      };
+    }
+
+    let state = freshState();
+    let audioCtx = null;
+    let modalCallback = null;
+
+    // -------------------------------------------------------------------------
+    // SAFE LOCALSTORAGE (Google Sites iframe safe)
+    // -------------------------------------------------------------------------
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) { /* abaikan bila diblokir sandbox iframe */ }
+    }
+
+    function loadSavedState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.nama && parsed.kelas && parsed.screen !== 'screen-welcome') {
+          return parsed;
+        }
+      } catch (e) { /* abaikan */ }
+      return null;
+    }
+
+    function clearSavedState() {
+      try { localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+    }
+
+    function esc(str) {
+      return String(str === undefined || str === null ? '' : str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
+
+    // -------------------------------------------------------------------------
+    // AUDIO SYNTHESIZER (Web Audio API - 0 KB eksternal, iOS/Android safe)
+    // -------------------------------------------------------------------------
+    function ensureAudio() {
+      if (!state.soundOn) return null;
+      try {
+        const AC = window.AudioContext || window.webkitAudioContext;
+        if (!AC) return null;
+        if (!audioCtx) audioCtx = new AC();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return audioCtx;
+      } catch (e) {
+        return null;
+      }
+    }
+
+    function playTone(freq, dur, type, vol, delay) {
+      const ctx = ensureAudio();
+      if (!ctx) return;
+      try {
+        const now = ctx.currentTime + (delay || 0);
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type || 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(vol || 0.08, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + dur + 0.02);
+      } catch (e) {}
+    }
+
+    const sfx = {
+      tap: () => playTone(520, 0.06, 'sine', 0.05, 0),
+      ok: () => { playTone(523.25, 0.1, 'triangle', 0.08, 0); playTone(659.25, 0.14, 'triangle', 0.08, 0.08); },
+      err: () => { playTone(210, 0.12, 'sawtooth', 0.05, 0); playTone(170, 0.16, 'sawtooth', 0.05, 0.09); },
+      hint: () => { playTone(440, 0.09, 'sine', 0.06, 0); playTone(587.33, 0.1, 'sine', 0.05, 0.07); },
+      win: () => {
+        playTone(523.25, 0.11, 'triangle', 0.08, 0);
+        playTone(659.25, 0.11, 'triangle', 0.08, 0.09);
+        playTone(783.99, 0.13, 'triangle', 0.08, 0.18);
+        playTone(1046.5, 0.25, 'triangle', 0.09, 0.28);
+      }
+    };
+
+    function updateSoundUI() {
+      const btn = document.getElementById('btn-sound');
+      const onIcon = document.getElementById('icon-sound-on');
+      const offIcon = document.getElementById('icon-sound-off');
+      if (state.soundOn) {
+        btn.classList.add('active-sound');
+        btn.classList.remove('muted-sound');
+        onIcon.style.display = 'block';
+        offIcon.style.display = 'none';
+      } else {
+        btn.classList.remove('active-sound');
+        btn.classList.add('muted-sound');
+        onIcon.style.display = 'none';
+        offIcon.style.display = 'block';
+      }
+    }
+
+    document.getElementById('btn-sound').addEventListener('click', () => {
+      state.soundOn = !state.soundOn;
+      updateSoundUI();
+      if (state.soundOn) sfx.tap();
+      saveState();
+    });
+
+    // -------------------------------------------------------------------------
+    // MODAL (Iframe-safe pengganti alert/confirm)
+    // -------------------------------------------------------------------------
+    function openModal(title, body, confirmLabel, onConfirm) {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-body').textContent = body;
+      document.getElementById('modal-confirm').textContent = confirmLabel || 'Lanjut';
+      modalCallback = onConfirm;
+      document.getElementById('modal-bg').classList.add('show');
+    }
+
+    function closeModal() {
+      document.getElementById('modal-bg').classList.remove('show');
+      modalCallback = null;
+    }
+
+    document.getElementById('modal-confirm').addEventListener('click', () => {
+      const cb = modalCallback;
+      closeModal();
+      if (typeof cb === 'function') cb();
+    });
+
+    // -------------------------------------------------------------------------
+    // NAVIGASI & PERHITUNGAN SKOR
+    // -------------------------------------------------------------------------
+    function calcScores() {
+      const t1Count = state.exploredHW.length + state.exploredSW.length + state.exploredBW.length;
+      const t1Score = Math.round((t1Count / 21) * 100);
+
+      // T2: 19 item total
+      let t2Credits = 0;
+      [1, 2, 3].forEach(r => {
+        T2_ROUNDS[r].items.forEach(it => {
+          if (state.t2Credit[it.id]) t2Credits += state.t2Credit[it.id];
+        });
+      });
+      const t2Score = Math.round((t2Credits / 19) * 100);
+
+      // T3: 3A (30) + 3B (20) + 3C (50) = 100
+      let score3A = 0;
+      if (state.seqSolved) score3A = Math.max(12, 30 - state.seqWrongChecks * 5);
+
+      let mbCredits = 0;
+      MB_DATA.forEach(m => {
+        if (state.mbAnswers[m.id] && state.mbAnswers[m.id].solved) mbCredits += state.mbAnswers[m.id].credit;
+      });
+      const score3B = Math.round((mbCredits / 3) * 20);
+
+      let mcCredits = 0;
+      MC_DATA.forEach(c => {
+        if (state.mcAnswers[c.id] && state.mcAnswers[c.id].solved) mcCredits += state.mcAnswers[c.id].credit;
+      });
+      const score3C = Math.round((mcCredits / 4) * 50);
+
+      const t3Score = Math.min(100, score3A + score3B + score3C);
+      const total = Math.round(t1Score * 0.2 + t2Score * 0.4 + t3Score * 0.4);
+
+      // IKTP 5 indikator
+      const r1Done = T2_ROUNDS[1].items.filter(i => state.t2Placed[i.id]).length;
+      const r2Done = T2_ROUNDS[2].items.filter(i => state.t2Placed[i.id]).length;
+      const r3Done = T2_ROUNDS[3].items.filter(i => state.t2Placed[i.id]).length;
+      const r1Acc = T2_ROUNDS[1].items.reduce((s, i) => s + (state.t2Credit[i.id] || 0), 0) / 8;
+      const r2Acc = T2_ROUNDS[2].items.reduce((s, i) => s + (state.t2Credit[i.id] || 0), 0) / 6;
+      const r3Acc = T2_ROUNDS[3].items.reduce((s, i) => s + (state.t2Credit[i.id] || 0), 0) / 5;
+
+      const iktp = [
+        {
+          no: 1,
+          label: 'IKTP 1: Konsep dasar Hardware, Software, & Brainware',
+          pass: state.exploredHW.length >= 6 && state.exploredSW.length >= 2 && state.exploredBW.length >= 3
+        },
+        {
+          no: 2,
+          label: 'IKTP 2: Klasifikasi & fungsi Hardware (Input/Process/Output/Storage)',
+          pass: state.exploredHW.length >= 9 && r1Done === 8 && r1Acc >= 0.7
+        },
+        {
+          no: 3,
+          label: 'IKTP 3: Klasifikasi & fungsi Software (OS/Aplikasi/Driver)',
+          pass: state.exploredSW.length === 3 && r2Done === 6 && r2Acc >= 0.7
+        },
+        {
+          no: 4,
+          label: 'IKTP 4: Identifikasi 5 peran Brainware di sekolah',
+          pass: state.exploredBW.length >= 4 && r3Done === 5 && r3Acc >= 0.7
+        },
+        {
+          no: 5,
+          label: 'IKTP 5: Keterkaitan alur kerja & pemecahan kasus',
+          pass: state.seqSolved && (score3B + score3C) >= 50
+        }
+      ];
+
+      const iktpPassed = iktp.filter(x => x.pass).length;
+      let statusKktp = 'Perlu Bimbingan';
+      let kktpBadge = 'badge-err';
+      let ringColor = '#be123c';
+      if (total >= 85) { statusKktp = 'Sangat Baik (Tuntas)'; kktpBadge = 'badge-ok'; ringColor = '#15803d'; }
+      else if (total >= 75) { statusKktp = 'Baik (Tuntas)'; kktpBadge = 'badge-output'; ringColor = '#0f766e'; }
+      else if (total >= 60) { statusKktp = 'Cukup'; kktpBadge = 'badge-warn'; ringColor = '#b45309'; }
+
+      return {
+        t1Count, t1Score, t2Score, t3Score,
+        score3A, score3B, score3C,
+        total, iktp, iktpPassed,
+        statusKktp, kktpBadge, ringColor
+      };
+    }
+
+    function formatDurasi() {
+      if (!state.startTime) return '0m 0d';
+      const end = state.endTime || Date.now();
+      const sec = Math.max(1, Math.round((end - state.startTime) / 1000));
+      const m = Math.floor(sec / 60);
+      const s = sec % 60;
+      return `${m}m ${s}d`;
+    }
+
+    function updateChrome() {
+      const stepper = document.getElementById('stepper');
+      const scorePill = document.getElementById('score-pill');
+      const sc = calcScores();
+      document.getElementById('live-score').textContent = sc.total;
+
+      if (state.screen === 'screen-welcome') {
+        stepper.classList.remove('show');
+        scorePill.classList.remove('show');
+        return;
+      }
+
+      stepper.classList.add('show');
+      scorePill.classList.add('show');
+
+      const map = { 'screen-t1': 1, 'screen-t2': 2, 'screen-t3': 3, 'screen-result': 4 };
+      const cur = map[state.screen] || 1;
+      for (let i = 1; i <= 4; i++) {
+        const el = document.getElementById('st-' + i);
+        el.classList.remove('active', 'done');
+        if (i === cur) el.classList.add('active');
+        else if (i < cur) el.classList.add('done');
+      }
+      document.getElementById('progress-fill').style.width = ((cur - 1) / 3) * 100 + '%';
+    }
+
+    function goScreen(id) {
+      document.querySelectorAll('.screen').forEach(s => s.classList.remove('active'));
+      document.getElementById(id).classList.add('active');
+      state.screen = id;
+      updateChrome();
+      saveState();
+      try { window.scrollTo({ top: 0, behavior: 'smooth' }); } catch (e) { window.scrollTo(0, 0); }
+
+      if (id === 'screen-t1') renderT1Progress();
+      if (id === 'screen-t2') renderT2();
+      if (id === 'screen-t3') renderT3();
+      if (id === 'screen-result') renderResults();
+    }
+
+    // -------------------------------------------------------------------------
+    // HINT SYSTEM
+    // -------------------------------------------------------------------------
+    function showHint(stage) {
+      sfx.hint();
+      state.hints += 1;
+      saveState();
+      updateChrome();
+
+      if (stage === 't1') {
+        const box = document.getElementById('hint-t1');
+        let msg = '';
+        if (state.t1Tab === 'hw') {
+          const left = HW_DATA.filter(x => !state.exploredHW.includes(x.id));
+          msg = left.length > 0
+            ? `<strong>Petunjuk Hardware:</strong> Masih ada <b>${left.length} perangkat</b> belum kamu ketuk (misalnya <em>${esc(left[0].name)}</em>). Ketuk gambarnya pada meja lab atau tombol di bawah!`
+            : `<strong>Hebat!</strong> Semua 13 Hardware sudah dieksplorasi. Sekarang lanjut ke tab <b>Software</b> atau <b>Brainware</b>.`;
+        } else if (state.t1Tab === 'sw') {
+          const left = ['app', 'util', 'os'].filter(k => !state.exploredSW.includes(k));
+          msg = left.length > 0
+            ? `<strong>Petunjuk Software:</strong> Ketuk ${left.length} lapisan yang masih berlabel <em>Belum</em> untuk memahami beda Aplikasi, Utilitas/Driver, dan Sistem Operasi.`
+            : `<strong>Hebat!</strong> Semua 3 lapisan Software selesai. Lanjutkan ke tab <b>Brainware</b>!`;
+        } else {
+          const left = BW_DATA.filter(x => !state.exploredBW.includes(x.id));
+          msg = left.length > 0
+            ? `<strong>Petunjuk Brainware:</strong> Ketuk ${left.length} kartu peran tersisa (seperti <em>${esc(left[0].title)}</em>) untuk mengenali tugasnya di SMAN 1 Cililin.`
+            : `<strong>Luar biasa!</strong> Seluruh 21 komponen sudah kamu eksplorasi. Siap lanjut ke <b>Tahap 2</b>!`;
+        }
+        box.innerHTML = msg;
+        box.classList.add('show');
+      } else if (stage === 't2') {
+        const box = document.getElementById('hint-t2');
+        const round = T2_ROUNDS[state.t2Round];
+        const sel = round.items.find(i => i.id === state.t2SelectedId && !state.t2Placed[i.id]);
+        if (sel) {
+          box.innerHTML = `<strong>Petunjuk untuk "${esc(sel.label)}":</strong> ${esc(sel.hint)}`;
+        } else {
+          const next = round.items.find(i => !state.t2Placed[i.id]);
+          box.innerHTML = next
+            ? `<strong>Petunjuk:</strong> Ketuk dulu salah satu item tersisa (misalnya <em>${esc(next.label)}</em>), lalu ketuk tombol <b>Hint</b> lagi untuk mendapat petunjuk spesifiknya.`
+            : `<strong>Hebat!</strong> Semua item pada ronde ini sudah terpasang benar.`;
+        }
+        box.classList.add('show');
+      } else if (stage === 't3') {
+        const box = document.getElementById('hint-t3');
+        let msg = '';
+        if (state.t3Mission === 'a') {
+          msg = `<strong>Petunjuk Misi 3A:</strong> Ingat urutan dasar kerja komputer: <b>Brainware &amp; Input</b> &rarr; <b>OS, RAM &amp; CPU (Process)</b> &rarr; <b>Aplikasi &amp; Storage (SSD)</b> &rarr; <b>Driver</b> &rarr; <b>Printer (Output)</b>.`;
+        } else if (state.t3Mission === 'b') {
+          const next = MB_DATA.find(m => !(state.mbAnswers[m.id] && state.mbAnswers[m.id].solved));
+          msg = next
+            ? `<strong>Petunjuk Misi 3B:</strong> ${esc(next.hint)}`
+            : `<strong>Selesai!</strong> Semua pemetaan aula sudah benar. Lanjut ke <b>Misi 3C</b>.`;
+        } else {
+          const next = MC_DATA.find(c => !(state.mcAnswers[c.id] && state.mcAnswers[c.id].solved));
+          msg = next
+            ? `<strong>Petunjuk ${esc(next.title.split(':')[0])}:</strong> ${esc(next.hint)}`
+            : `<strong>Selesai!</strong> Semua 4 kasus perbaikan telah dipecahkan.`;
+        }
+        box.innerHTML = msg;
+        box.classList.add('show');
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // WELCOME SCREEN & SIAKAD MERDEKA ROSTER LOGIC
+    // -------------------------------------------------------------------------
+    function populateSiakadStudentDropdown(classId, preferredStudentId) {
+      const selectNama = document.getElementById('in-nama-select');
+      const hiddenNisn = document.getElementById('in-nisn');
+      const cls = siakad.classes.find(c => c.id === classId);
+      const students = cls && Array.isArray(cls.students) ? cls.students : [];
+
+      if (!cls) {
+        selectNama.innerHTML = '<option value="">-- Pilih Kelas Terlebih Dahulu --</option>';
+        selectNama.disabled = true;
+        hiddenNisn.value = '';
+        return;
+      }
+
+      if (students.length === 0) {
+        selectNama.innerHTML = '<option value="">Belum ada siswa terdaftar di kelas ini</option>';
+        selectNama.disabled = true;
+        hiddenNisn.value = '';
+        return;
+      }
+
+      // Hanya tampilkan Nama Siswa; NISN disimpan tersembunyi di payload (tidak terlihat oleh siswa)
+      selectNama.innerHTML = '<option value="">-- Pilih Nama Siswa --</option>' +
+        students.map(stu => `<option value="${esc(stu.id)}" data-nisn="${esc(stu.nisn || '')}" data-name="${esc(stu.name)}">${esc(stu.name)}</option>`).join('');
+
+      selectNama.disabled = siakad.lockedToStudent;
+
+      const targetId = preferredStudentId && students.some(s => s.id === preferredStudentId)
+        ? preferredStudentId
+        : (siakad.lockedToStudent && students.length === 1 ? students[0].id : '');
+      selectNama.value = targetId;
+      const chosen = students.find(s => s.id === targetId);
+      hiddenNisn.value = chosen ? (chosen.nisn || '') : '';
+    }
+
+    function applySiakadInit(payload) {
+      if (!payload || payload.mode !== 'siakad') return;
+      siakad.active = true;
+      siakad.assignmentId = String(payload.assignmentId || '');
+      siakad.assignmentTitle = String(payload.assignmentTitle || '');
+      siakad.lockedToStudent = Boolean(payload.lockedToStudent);
+      siakad.alreadySubmitted = Boolean(payload.alreadySubmitted);
+      siakad.classes = Array.isArray(payload.classes) ? payload.classes : [];
+
+      const safeScope = (siakad.assignmentId + '_' + (payload.selectedStudentId || 'guest')).replace(/[^a-zA-Z0-9_-]/g, '');
+      STORAGE_KEY = DEFAULT_STORAGE_KEY + '_' + safeScope;
+
+      // Update UI chrome for SIAKAD mode
+      document.getElementById('siakad-mode-badge').style.display = 'inline-flex';
+      document.getElementById('siakad-identity-note').style.display = 'block';
+      document.getElementById('submit-panel-title').textContent = 'Simpan Hasil ke Tugas SIAKAD Merdeka';
+      document.getElementById('submit-panel-desc').textContent = 'Nilai otomatis masuk ke Tugas & digabung dengan nilai Kuis Online pada TP yang sama (1x pengerjaan).';
+      document.getElementById('btn-kirim-sheet').textContent = 'Simpan Hasil ke SIAKAD';
+      document.getElementById('status-kirim').textContent = 'Hasil akan tersimpan otomatis saat Anda mencapai halaman hasil.';
+      document.getElementById('btn-restart-sim').style.display = 'none';
+
+      // If already submitted, lock immediately so student can only do it 1 time
+      if (siakad.alreadySubmitted) {
+        document.getElementById('resume-banner').style.display = 'none';
+        document.getElementById('identity-card').style.display = 'none';
+        const lockedCard = document.getElementById('siakad-locked-card');
+        lockedCard.style.display = 'block';
+        document.getElementById('siakad-locked-score').textContent =
+          typeof payload.existingScore === 'number' ? `Nilai: ${payload.existingScore}/100` : '';
+        return;
+      }
+
+      // Switch name input to database-driven dropdown
+      const inNama = document.getElementById('in-nama');
+      const selectNama = document.getElementById('in-nama-select');
+      const selectKelas = document.getElementById('in-kelas');
+      inNama.style.display = 'none';
+      selectNama.style.display = 'block';
+
+      if (siakad.classes.length > 0) {
+        selectKelas.innerHTML = '<option value="">-- Pilih Kelas --</option>' +
+          siakad.classes.map(c => `<option value="${esc(c.id)}">${esc(c.name)}</option>`).join('');
+      } else {
+        selectKelas.innerHTML = '<option value="">Belum ada kelas X 09–X 12 di database</option>';
+      }
+
+      const initialClassId = payload.selectedClassId && siakad.classes.some(c => c.id === payload.selectedClassId)
+        ? payload.selectedClassId
+        : (siakad.classes.length === 1 ? siakad.classes[0].id : '');
+      selectKelas.value = initialClassId;
+      selectKelas.disabled = siakad.lockedToStudent;
+      populateSiakadStudentDropdown(initialClassId, payload.selectedStudentId || '');
+
+      // Re-check draft scoped strictly to this assignment + student
+      const scopedDraft = loadSavedState();
+      if (scopedDraft && scopedDraft.studentId === (payload.selectedStudentId || scopedDraft.studentId) && !scopedDraft.sheetSent) {
+        document.getElementById('resume-banner').style.display = 'block';
+        document.getElementById('resume-text').textContent =
+          `${scopedDraft.nama} (${scopedDraft.kelas}) — terakhir berada di ${scopedDraft.screen === 'screen-t1' ? 'Tahap 1' : scopedDraft.screen === 'screen-t2' ? 'Tahap 2' : scopedDraft.screen === 'screen-t3' ? 'Tahap 3' : 'Hasil'}.`;
+      } else {
+        document.getElementById('resume-banner').style.display = 'none';
+      }
+    }
+
+    document.getElementById('in-kelas').addEventListener('change', (e) => {
+      if (!siakad.active) return;
+      populateSiakadStudentDropdown(e.target.value, '');
+    });
+
+    document.getElementById('in-nama-select').addEventListener('change', (e) => {
+      if (!siakad.active) return;
+      const opt = e.target.options[e.target.selectedIndex];
+      document.getElementById('in-nisn').value = opt ? (opt.getAttribute('data-nisn') || '') : '';
+    });
+
+    window.addEventListener('message', (event) => {
+      if (event.origin !== window.location.origin) return;
+      const data = event.data;
+      if (!data || typeof data !== 'object') return;
+      if (data.type === 'siakad-lab-init') {
+        applySiakadInit(data);
+      } else if (data.type === 'siakad-lab-saved') {
+        siakad.sending = false;
+        siakad.sent = true;
+        state.sheetSent = true;
+        saveState();
+        sfx.ok();
+        const btn = document.getElementById('btn-kirim-sheet');
+        const statusEl = document.getElementById('status-kirim');
+        btn.disabled = true;
+        btn.textContent = 'Tersimpan ke Tugas SIAKAD ✓';
+        btn.className = 'btn btn-success btn-block';
+        statusEl.textContent = 'Hasil berhasil disimpan ke SIAKAD Merdeka dan otomatis terhubung ke Nilai TP.';
+        statusEl.style.color = '#15803d';
+      } else if (data.type === 'siakad-lab-save-error') {
+        siakad.sending = false;
+        sfx.err();
+        const btn = document.getElementById('btn-kirim-sheet');
+        const statusEl = document.getElementById('status-kirim');
+        btn.disabled = false;
+        btn.textContent = 'Coba Simpan Lagi';
+        btn.className = 'btn btn-primary btn-block';
+        statusEl.textContent = data.message || 'Gagal menyimpan hasil ke SIAKAD. Periksa koneksi lalu tekan tombol di atas.';
+        statusEl.style.color = '#be123c';
+      }
+    });
+
+    const savedDraft = loadSavedState();
+    if (savedDraft) {
+      document.getElementById('resume-banner').style.display = 'block';
+      document.getElementById('resume-text').textContent =
+        `${savedDraft.nama} (${savedDraft.kelas}) — terakhir berada di ${savedDraft.screen === 'screen-t1' ? 'Tahap 1' : savedDraft.screen === 'screen-t2' ? 'Tahap 2' : savedDraft.screen === 'screen-t3' ? 'Tahap 3' : 'Hasil'}.`;
+    }
+    document.getElementById('btn-resume').addEventListener('click', () => {
+      const draft = loadSavedState();
+      if (!draft) return;
+      state = Object.assign(freshState(), draft);
+      updateSoundUI();
+      sfx.tap();
+      goScreen(state.screen);
+    });
+    document.getElementById('btn-discard-draft').addEventListener('click', () => {
+      clearSavedState();
+      document.getElementById('resume-banner').style.display = 'none';
+      sfx.tap();
+    });
+
+    document.getElementById('btn-start').addEventListener('click', () => {
+      const errN = document.getElementById('err-nama');
+      const errK = document.getElementById('err-kelas');
+      let nama = '';
+      let kelas = '';
+      let nisn = '';
+      let studentId = '';
+      let classId = '';
+
+      if (siakad.active) {
+        if (siakad.alreadySubmitted) {
+          sfx.err();
+          return;
+        }
+        classId = document.getElementById('in-kelas').value;
+        studentId = document.getElementById('in-nama-select').value;
+        const clsObj = siakad.classes.find(c => c.id === classId);
+        const stuObj = clsObj && Array.isArray(clsObj.students)
+          ? clsObj.students.find(s => s.id === studentId)
+          : null;
+        kelas = clsObj ? clsObj.name : '';
+        nama = stuObj ? stuObj.name : '';
+        nisn = stuObj ? (stuObj.nisn || '') : '';
+      } else {
+        nama = document.getElementById('in-nama').value.trim();
+        kelas = document.getElementById('in-kelas').value;
+        nisn = document.getElementById('in-nisn').value.trim();
+      }
+
+      errN.classList.toggle('show', nama.length < 2);
+      errK.classList.toggle('show', !kelas);
+
+      if (nama.length < 2 || !kelas) {
+        sfx.err();
+        return;
+      }
+
+      const keepSound = state.soundOn;
+      state = freshState();
+      state.soundOn = keepSound;
+      state.nama = nama;
+      state.kelas = kelas;
+      state.nisn = nisn;
+      state.studentId = studentId;
+      state.classId = classId;
+      state.startTime = Date.now();
+      sfx.ok();
+      initT1Views();
+      goScreen('screen-t1');
+    });
+
+    // -------------------------------------------------------------------------
+    // TAHAP 1: EKSPLORASI
+    // -------------------------------------------------------------------------
+    function initT1Views() {
+      // Hardware Chips grouped by category
+      const cats = [
+        { key: 'Input', label: 'Input (Masukan)', cls: 'var(--input-c)' },
+        { key: 'Process', label: 'Process (Pemrosesan)', cls: 'var(--process-c)' },
+        { key: 'Output', label: 'Output (Keluaran)', cls: 'var(--output-c)' },
+        { key: 'Storage', label: 'Storage (Penyimpanan)', cls: 'var(--storage-c)' }
+      ];
+      let hwHtml = '';
+      cats.forEach(c => {
+        const items = HW_DATA.filter(h => h.cat === c.key);
+        hwHtml += `<div class="cat-group">
+          <div class="cat-label" style="color:${c.cls}">&bull; ${c.label}</div>
+          <div class="chip-grid">
+            ${items.map(h => `<button type="button" class="comp-chip ${state.exploredHW.includes(h.id) ? 'done' : ''}" id="chip-${h.id}" onclick="selectHW('${h.id}')">
+              <span>${h.name}</span>
+              <span id="ck-${h.id}">${state.exploredHW.includes(h.id) ? '&#10003;' : ''}</span>
+            </button>`).join('')}
+          </div>
+        </div>`;
+      });
+      document.getElementById('hw-chips-container').innerHTML = hwHtml;
+
+      // Mark SVG dots
+      HW_DATA.forEach(h => {
+        const spot = document.getElementById('spot-' + h.id);
+        if (spot) spot.classList.toggle('done', state.exploredHW.includes(h.id));
+      });
+
+      // Software badges
+      ['app', 'util', 'os'].forEach(k => {
+        const done = state.exploredSW.includes(k);
+        const btn = document.getElementById('sw-btn-' + k);
+        const st = document.getElementById('sw-st-' + k);
+        if (btn) btn.classList.toggle('done', done);
+        if (st) {
+          st.textContent = done ? 'Paham ✓' : 'Belum';
+          st.className = 'badge ' + (done ? 'badge-ok' : 'badge-navy');
+        }
+      });
+
+      // Brainware Role Cards
+      document.getElementById('bw-list').innerHTML = BW_DATA.map(r => {
+        const done = state.exploredBW.includes(r.id);
+        return `<button type="button" class="role-card ${done ? 'done' : ''}" id="bw-card-${r.id}" onclick="selectBW('${r.id}')">
+          <div class="role-avatar" style="background:${r.bg};color:${r.color};">${r.code}</div>
+          <div style="flex:1;min-width:0;">
+            <div style="font-size:13.5px;font-weight:800;color:var(--text);">${r.title}</div>
+            <div style="font-size:11.5px;color:var(--subtle);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${r.contoh}</div>
+          </div>
+          <span class="badge ${done ? 'badge-ok' : 'badge-navy'}" id="bw-st-${r.id}">${done ? '✓' : 'Buka'}</span>
+        </button>`;
+      }).join('');
+    }
+
+    function switchT1Tab(tab) {
+      sfx.tap();
+      state.t1Tab = tab;
+      document.getElementById('hint-t1').classList.remove('show');
+      ['hw', 'sw', 'bw'].forEach(t => {
+        document.getElementById('tab-' + t + '-btn').classList.toggle('active', t === tab);
+        document.getElementById('pane-' + t).classList.toggle('active', t === tab);
+      });
+      saveState();
+    }
+
+    function selectHW(id) {
+      const h = HW_DATA.find(x => x.id === id);
+      if (!h) return;
+      sfx.tap();
+      if (!state.exploredHW.includes(id)) {
+        state.exploredHW.push(id);
+      }
+
+      document.querySelectorAll('.comp-chip').forEach(el => el.classList.remove('selected'));
+      document.querySelectorAll('.svg-spot').forEach(el => el.classList.remove('selected'));
+      const chip = document.getElementById('chip-' + id);
+      if (chip) { chip.classList.add('done', 'selected'); }
+      const ck = document.getElementById('ck-' + id);
+      if (ck) ck.innerHTML = '&#10003;';
+      const spot = document.getElementById('spot-' + id);
+      if (spot) spot.classList.add('done', 'selected');
+
+      const box = document.getElementById('hw-detail');
+      box.classList.remove('empty');
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <h3 style="margin:0;color:var(--navy);">${esc(h.name)}</h3>
+          <span class="badge ${h.badge}">Kategori: ${h.cat}</span>
+        </div>
+        <div class="detail-meta">
+          <div class="detail-kv"><strong>Fungsi Utama</strong>${esc(h.fungsi)}</div>
+          <div class="detail-kv"><strong>Contoh di Lab / Sekolah</strong>${esc(h.contoh)}</div>
+          <div class="detail-kv"><strong>Fakta Cepat</strong>${esc(h.fakta)}</div>
+        </div>
+      `;
+      renderT1Progress();
+      saveState();
+    }
+
+    function selectSW(key) {
+      const s = SW_DATA[key];
+      if (!s) return;
+      sfx.tap();
+      if (!state.exploredSW.includes(key)) state.exploredSW.push(key);
+
+      ['app', 'util', 'os'].forEach(k => {
+        document.getElementById('sw-btn-' + k).classList.toggle('selected', k === key);
+      });
+      document.getElementById('sw-btn-' + key).classList.add('done');
+      const st = document.getElementById('sw-st-' + key);
+      st.textContent = 'Paham ✓';
+      st.className = 'badge badge-ok';
+
+      const box = document.getElementById('sw-detail');
+      box.classList.remove('empty');
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <h3 style="margin:0;color:var(--navy);">${esc(s.title)}</h3>
+          <span class="badge badge-ok">Software</span>
+        </div>
+        <div class="detail-meta">
+          <div class="detail-kv"><strong>Fungsi Utama</strong>${esc(s.fungsi)}</div>
+          <div class="detail-kv"><strong>Contoh Populer</strong>${esc(s.contoh)}</div>
+          <div class="detail-kv"><strong>Keterkaitan</strong>${esc(s.keterkaitan)}</div>
+        </div>
+      `;
+      renderT1Progress();
+      saveState();
+    }
+
+    function selectBW(id) {
+      const r = BW_DATA.find(x => x.id === id);
+      if (!r) return;
+      sfx.tap();
+      if (!state.exploredBW.includes(id)) state.exploredBW.push(id);
+
+      document.querySelectorAll('.role-card').forEach(el => el.classList.remove('selected'));
+      const card = document.getElementById('bw-card-' + id);
+      if (card) card.classList.add('done', 'selected');
+      const st = document.getElementById('bw-st-' + id);
+      if (st) { st.textContent = '✓'; st.className = 'badge badge-ok'; }
+
+      const box = document.getElementById('bw-detail');
+      box.classList.remove('empty');
+      box.innerHTML = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <h3 style="margin:0;color:var(--navy);">${esc(r.title)}</h3>
+          <span class="badge badge-navy">Brainware</span>
+        </div>
+        <div class="detail-meta">
+          <div class="detail-kv"><strong>Tugas Utama</strong>${esc(r.tugas)}</div>
+          <div class="detail-kv"><strong>Contoh di SMA Negeri 1 Cililin</strong>${esc(r.contoh)}</div>
+        </div>
+      `;
+      renderT1Progress();
+      saveState();
+    }
+
+    function renderT1Progress() {
+      initT1Views();
+      const hw = state.exploredHW.length;
+      const sw = state.exploredSW.length;
+      const bw = state.exploredBW.length;
+      const tot = hw + sw + bw;
+
+      document.getElementById('cnt-hw').textContent = `${hw}/13`;
+      document.getElementById('cnt-sw').textContent = `${sw}/3`;
+      document.getElementById('cnt-bw').textContent = `${bw}/5`;
+      document.getElementById('tab-hw-btn').classList.toggle('completed', hw === 13);
+      document.getElementById('tab-sw-btn').classList.toggle('completed', sw === 3);
+      document.getElementById('tab-bw-btn').classList.toggle('completed', bw === 5);
+
+      document.getElementById('t1-total-label').textContent = `${tot} / 21 Komponen`;
+      document.getElementById('t1-bar-fill').style.width = Math.round((tot / 21) * 100) + '%';
+
+      const btn = document.getElementById('btn-to-t2');
+      if (tot >= 21) {
+        btn.disabled = false;
+        btn.textContent = 'Lanjut ke Tahap 2 (Skor Eksplorasi 100!) →';
+      } else if (tot >= 12) {
+        btn.disabled = false;
+        btn.textContent = `Lanjut ke Tahap 2 (${tot}/21) →`;
+      } else {
+        btn.disabled = true;
+        btn.textContent = `Eksplorasi minimal 12/21 untuk lanjut (${tot}/12)`;
+      }
+      updateChrome();
+    }
+
+    function tryGoToT2() {
+      const tot = state.exploredHW.length + state.exploredSW.length + state.exploredBW.length;
+      if (tot < 21) {
+        openModal(
+          'Belum Semua Dieksplorasi',
+          `Kamu sudah membuka ${tot} dari 21 komponen. Untuk skor Tahap 1 maksimal (100), sebaiknya buka seluruh 21 komponen. Tetap lanjut sekarang?`,
+          'Ya, Lanjut',
+          () => { sfx.tap(); goScreen('screen-t2'); }
+        );
+      } else {
+        sfx.ok();
+        goScreen('screen-t2');
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // TAHAP 2: KLASIFIKASI SENTUH (TAP-TO-SELECT & TAP-TO-SLOT)
+    // -------------------------------------------------------------------------
+    function switchRound(r) {
+      sfx.tap();
+      state.t2Round = r;
+      state.t2SelectedId = null;
+      document.getElementById('hint-t2').classList.remove('show');
+      hideFeedback('t2-feedback');
+      renderT2();
+      saveState();
+    }
+
+    function showFeedback(elId, type, msg) {
+      const el = document.getElementById(elId);
+      el.className = `feedback-bar show ${type}`;
+      el.textContent = msg;
+    }
+
+    function hideFeedback(elId) {
+      const el = document.getElementById(elId);
+      el.className = 'feedback-bar';
+      el.textContent = '';
+    }
+
+    function selectT2Item(id) {
+      if (state.t2Placed[id]) return;
+      sfx.tap();
+      state.t2SelectedId = (state.t2SelectedId === id) ? null : id;
+      renderT2();
+    }
+
+    function placeInSlot(slotKey) {
+      const round = T2_ROUNDS[state.t2Round];
+      if (!state.t2SelectedId) {
+        showFeedback('t2-feedback', 'info', 'Ketuk salah satu kartu item terlebih dahulu, lalu ketuk kotak kategori ini.');
+        return;
+      }
+      const item = round.items.find(i => i.id === state.t2SelectedId);
+      if (!item || state.t2Placed[item.id]) return;
+
+      const prevFails = state.t2Attempts[item.id] || 0;
+      if (item.answer === slotKey) {
+        sfx.ok();
+        state.t2Placed[item.id] = true;
+        state.t2Credit[item.id] = prevFails === 0 ? 1.0 : (prevFails === 1 ? 0.6 : 0.3);
+        state.t2SelectedId = null;
+        const ptsTxt = prevFails === 0 ? 'Akurasi 100%!' : 'Berhasil diperbaiki!';
+        showFeedback('t2-feedback', 'ok', `Benar! "${item.label}" termasuk kategori tersebut. ${ptsTxt}`);
+        const allDone = round.items.every(i => state.t2Placed[i.id]);
+        if (allDone) sfx.win();
+      } else {
+        sfx.err();
+        state.t2Attempts[item.id] = prevFails + 1;
+        state.totalSalah += 1;
+        const slotEl = document.getElementById('slot-' + slotKey);
+        if (slotEl) {
+          slotEl.classList.remove('shake');
+          void slotEl.offsetWidth;
+          slotEl.classList.add('shake');
+        }
+        showFeedback('t2-feedback', 'err', `Belum tepat untuk "${item.label}". Coba baca ulang fungsinya atau tekan tombol Hint.`);
+      }
+      renderT2();
+      updateChrome();
+      saveState();
+    }
+
+    function renderT2() {
+      const r = state.t2Round;
+      const round = T2_ROUNDS[r];
+
+      // Tab states
+      [1, 2, 3].forEach(num => {
+        const rd = T2_ROUNDS[num];
+        const done = rd.items.filter(i => state.t2Placed[i.id]).length;
+        const tot = rd.items.length;
+        document.getElementById('cnt-r' + num).textContent = `${done}/${tot}`;
+        const btn = document.getElementById('r-btn-' + num);
+        btn.classList.toggle('active', num === r);
+        btn.classList.toggle('completed', done === tot);
+      });
+
+      // Banner
+      const selItem = round.items.find(i => i.id === state.t2SelectedId && !state.t2Placed[i.id]);
+      const banner = document.getElementById('t2-select-banner');
+      if (selItem) {
+        banner.classList.add('has-item');
+        banner.textContent = `Dipilih: "${selItem.label}" — sekarang ketuk kotak kategori yang tepat di bawah!`;
+      } else {
+        banner.classList.remove('has-item');
+        const rem = round.items.filter(i => !state.t2Placed[i.id]).length;
+        banner.textContent = rem > 0
+          ? `Tersisa ${rem} item. Ketuk satu kartu untuk memilih.`
+          : `Mantap! Semua item di Ronde ${r} (${round.title}) telah dikelompokkan dengan benar.`;
+      }
+
+      // Pool
+      const unplaced = round.items.filter(i => !state.t2Placed[i.id]);
+      document.getElementById('t2-pool').innerHTML = unplaced.map(it => {
+        const isSel = it.id === state.t2SelectedId;
+        const cls = `pool-item ${r === 3 ? 'scenario-item' : ''} ${isSel ? 'selected' : ''}`;
+        return `<button type="button" class="${cls}" onclick="selectT2Item('${it.id}')">${esc(it.label)}</button>`;
+      }).join('');
+
+      // Slots
+      const slotsEl = document.getElementById('t2-slots');
+      slotsEl.className = 'slots-grid ' + round.colsClass;
+      slotsEl.innerHTML = round.slots.map(s => {
+        const placedHere = round.items.filter(i => state.t2Placed[i.id] && i.answer === s.key);
+        return `<button type="button" id="slot-${s.key}" class="slot-box ${selItem ? 'ready' : ''}" onclick="placeInSlot('${s.key}')">
+          <div class="slot-title" style="color:${s.cls};">
+            <span>${esc(s.label)}</span>
+            <span style="font-size:11px;color:var(--subtle);">${placedHere.length}</span>
+          </div>
+          <div class="slot-sub">${esc(s.sub)}</div>
+          <div class="placed-tags">
+            ${placedHere.map(p => `<span class="placed-tag">&#10003; ${esc(r === 3 ? p.label.slice(0, 26) + (p.label.length > 26 ? '…' : '') : p.label)}</span>`).join('')}
+          </div>
+        </button>`;
+      }).join('');
+
+      // Round done CTA
+      const roundComplete = unplaced.length === 0;
+      const doneCard = document.getElementById('t2-round-done');
+      doneCard.style.display = roundComplete ? 'block' : 'none';
+      if (roundComplete) {
+        const msg = document.getElementById('t2-round-done-msg');
+        const nextBtn = document.getElementById('t2-round-next-btn');
+        if (r < 3) {
+          msg.textContent = `Ronde ${r} (${round.title}) Selesai!`;
+          nextBtn.textContent = `Lanjut ke Ronde ${r + 1}: ${T2_ROUNDS[r + 1].title} →`;
+        } else {
+          msg.textContent = 'Ketiga ronde klasifikasi tuntas!';
+          nextBtn.textContent = 'Lanjut ke Tahap 3 (Kasus & Lab Fix) →';
+        }
+      }
+
+      // Bottom Stage Button
+      const totalDone = [1, 2, 3].reduce((acc, num) => acc + T2_ROUNDS[num].items.filter(i => state.t2Placed[i.id]).length, 0);
+      const btnT3 = document.getElementById('btn-to-t3');
+      if (totalDone === 19) {
+        btnT3.disabled = false;
+        btnT3.textContent = 'Lanjut ke Tahap 3 →';
+      } else {
+        btnT3.disabled = true;
+        btnT3.textContent = `Selesaikan (${totalDone}/19 item)`;
+      }
+    }
+
+    function advanceFromRound() {
+      if (state.t2Round < 3) switchRound(state.t2Round + 1);
+      else { sfx.tap(); goScreen('screen-t3'); }
+    }
+
+    // -------------------------------------------------------------------------
+    // TAHAP 3: KASUS & TROUBLESHOOTING
+    // -------------------------------------------------------------------------
+    function switchMission(m) {
+      sfx.tap();
+      state.t3Mission = m;
+      document.getElementById('hint-t3').classList.remove('show');
+      ['a', 'b', 'c'].forEach(k => {
+        document.getElementById('m-btn-' + k).classList.toggle('active', k === m);
+        document.getElementById('pane-m' + k).classList.toggle('active', k === m);
+      });
+      renderT3();
+      saveState();
+    }
+
+    function pickSeq(qid) {
+      if (state.seqSolved || state.seqPicked.includes(qid)) return;
+      sfx.tap();
+      state.seqPicked.push(qid);
+      hideFeedback('seq-feedback');
+      renderSeq();
+      saveState();
+    }
+
+    function undoSeq() {
+      if (state.seqSolved || state.seqPicked.length === 0) return;
+      sfx.tap();
+      state.seqPicked.pop();
+      hideFeedback('seq-feedback');
+      renderSeq();
+      saveState();
+    }
+
+    function resetSeq() {
+      if (state.seqSolved) return;
+      sfx.tap();
+      state.seqPicked = [];
+      hideFeedback('seq-feedback');
+      renderSeq();
+      saveState();
+    }
+
+    function checkSeq() {
+      if (state.seqPicked.length !== 5) return;
+      let correctCount = 0;
+      const slotHtml = [];
+      state.seqPicked.forEach((qid, idx) => {
+        const isRight = qid === SEQ_CORRECT[idx].id;
+        if (isRight) correctCount++;
+        const item = SEQ_CORRECT.find(x => x.id === qid);
+        slotHtml.push(`<div class="seq-slot filled ${isRight ? 'correct' : 'wrong'}">
+          <span class="seq-num">${idx + 1}</span>
+          <span>${esc(item.text)} ${isRight ? '✓' : '(cek urutan)'}</span>
+        </div>`);
+      });
+      document.getElementById('seq-slots').innerHTML = slotHtml.join('');
+
+      if (correctCount === 5) {
+        sfx.win();
+        state.seqSolved = true;
+        showFeedback('seq-feedback', 'ok', 'Sempurna! Alur kerja Hardware, Software, dan Brainware sudah berurutan secara logis.');
+        document.getElementById('seq-controls').style.display = 'none';
+        document.getElementById('seq-next-wrap').style.display = 'block';
+        renderT3TabsAndBtn();
+      } else {
+        sfx.err();
+        state.seqWrongChecks += 1;
+        state.totalSalah += 1;
+        showFeedback('seq-feedback', 'warn', `${correctCount} dari 5 langkah sudah tepat (hijau). Tekan "Urungkan" atau "Acak Ulang" untuk memperbaiki langkah kuning.`);
+      }
+      updateChrome();
+      saveState();
+    }
+
+    function renderSeq() {
+      const slots = [];
+      for (let i = 0; i < 5; i++) {
+        const qid = state.seqPicked[i];
+        if (qid) {
+          const item = SEQ_CORRECT.find(x => x.id === qid);
+          slots.push(`<div class="seq-slot filled ${state.seqSolved ? 'correct' : ''}">
+            <span class="seq-num">${i + 1}</span>
+            <span>${esc(item.text)}</span>
+          </div>`);
+        } else {
+          slots.push(`<div class="seq-slot">
+            <span class="seq-num" style="background:#cbd5e1;color:#334155;">${i + 1}</span>
+            <span>Ketuk langkah ke-${i + 1} dari pilihan di bawah</span>
+          </div>`);
+        }
+      }
+      document.getElementById('seq-slots').innerHTML = slots.join('');
+
+      const remaining = state.seqOrder.filter(qid => !state.seqPicked.includes(qid));
+      document.getElementById('seq-pool').innerHTML = remaining.map(qid => {
+        const item = SEQ_CORRECT.find(x => x.id === qid);
+        return `<button type="button" class="seq-option" onclick="pickSeq('${qid}')">+ ${esc(item.text)}</button>`;
+      }).join('');
+
+      document.getElementById('btn-check-seq').disabled = state.seqPicked.length !== 5 || state.seqSolved;
+      document.getElementById('seq-controls').style.display = state.seqSolved ? 'none' : 'flex';
+      document.getElementById('seq-next-wrap').style.display = state.seqSolved ? 'block' : 'none';
+    }
+
+    function answerChoice(group, id, optIdx) {
+      const list = group === 'mb' ? MB_DATA : MC_DATA;
+      const store = group === 'mb' ? state.mbAnswers : state.mcAnswers;
+      const item = list.find(x => x.id === id);
+      if (!item) return;
+
+      if (!store[id]) store[id] = { solved: false, mistakes: 0, credit: 0, wrongPicked: [] };
+      const rec = store[id];
+      if (rec.solved) return;
+
+      if (optIdx === item.correct) {
+        sfx.ok();
+        rec.solved = true;
+        rec.credit = rec.mistakes === 0 ? 1.0 : (rec.mistakes === 1 ? 0.6 : 0.3);
+        const allGroupDone = list.every(x => store[x.id] && store[x.id].solved);
+        if (allGroupDone) sfx.win();
+      } else {
+        sfx.err();
+        rec.mistakes += 1;
+        state.totalSalah += 1;
+        if (!rec.wrongPicked.includes(optIdx)) rec.wrongPicked.push(optIdx);
+      }
+      renderT3();
+      updateChrome();
+      saveState();
+    }
+
+    function renderChoiceGroup(group) {
+      const list = group === 'mb' ? MB_DATA : MC_DATA;
+      const store = group === 'mb' ? state.mbAnswers : state.mcAnswers;
+      const targetId = group === 'mb' ? 'mb-list' : 'mc-list';
+
+      document.getElementById(targetId).innerHTML = list.map(item => {
+        const rec = store[item.id] || { solved: false, mistakes: 0, wrongPicked: [] };
+        const optsHtml = item.options.map((opt, idx) => {
+          let cls = 'opt-btn';
+          let dis = '';
+          if (rec.solved && idx === item.correct) { cls += ' opt-ok'; dis = 'disabled'; }
+          else if (rec.solved) { dis = 'disabled'; }
+          else if (rec.wrongPicked && rec.wrongPicked.includes(idx)) { cls += ' opt-err'; dis = 'disabled'; }
+          return `<button type="button" class="${cls}" ${dis} onclick="answerChoice('${group}','${item.id}',${idx})">${esc(opt)}</button>`;
+        }).join('');
+
+        return `<div class="case-card ${rec.solved ? 'solved' : ''}">
+          <div style="font-size:13.5px;font-weight:800;color:var(--navy);">${esc(group === 'mb' ? item.prompt : item.title)}</div>
+          ${group === 'mc' ? `<p style="font-size:12.5px;margin:4px 0 0;">${esc(item.desc)}</p><div class="case-svg">${item.svg}</div>` : ''}
+          <div class="opt-list">${optsHtml}</div>
+          ${rec.solved ? `<div class="feedback-bar show ok" style="margin-bottom:0;">${esc(item.explain)}</div>` : (rec.mistakes > 0 ? `<div class="feedback-bar show err" style="margin-bottom:0;">Kurang tepat. Coba perhatikan kembali peran komponennya atau tekan Hint!</div>` : '')}
+        </div>`;
+      }).join('');
+    }
+
+    function renderT3TabsAndBtn() {
+      const mbDone = MB_DATA.filter(m => state.mbAnswers[m.id] && state.mbAnswers[m.id].solved).length;
+      const mcDone = MC_DATA.filter(c => state.mcAnswers[c.id] && state.mcAnswers[c.id].solved).length;
+
+      document.getElementById('cnt-ma').textContent = state.seqSolved ? 'Selesai ✓' : 'Belum';
+      document.getElementById('cnt-mb').textContent = `${mbDone}/3`;
+      document.getElementById('cnt-mc').textContent = `${mcDone}/4`;
+
+      document.getElementById('m-btn-a').classList.toggle('completed', state.seqSolved);
+      document.getElementById('m-btn-b').classList.toggle('completed', mbDone === 3);
+      document.getElementById('m-btn-c').classList.toggle('completed', mcDone === 4);
+
+      document.getElementById('mb-next-wrap').style.display = mbDone === 3 ? 'block' : 'none';
+
+      const allReady = state.seqSolved && mbDone === 3 && mcDone === 4;
+      const btn = document.getElementById('btn-to-result');
+      btn.disabled = !allReady;
+      btn.textContent = allReady ? 'Lihat Hasil & Kirim Nilai →' : 'Selesaikan 3 Misi (3A–3C)';
+    }
+
+    function renderT3() {
+      renderSeq();
+      renderChoiceGroup('mb');
+      renderChoiceGroup('mc');
+      renderT3TabsAndBtn();
+    }
+
+    function openResults() {
+      if (!state.endTime) state.endTime = Date.now();
+      sfx.win();
+      goScreen('screen-result');
+    }
+
+    // -------------------------------------------------------------------------
+    // SCREEN 4: RESULTS & GOOGLE SHEET SUBMISSION
+    // -------------------------------------------------------------------------
+    function renderResults() {
+      const sc = calcScores();
+      document.getElementById('res-greeting').textContent = state.nama ? `Selamat, ${state.nama}!` : 'Hasil Praktikum';
+      document.getElementById('res-ident').textContent = `Kelas ${state.kelas} • SMA Negeri 1 Cililin • TP SK.1`;
+
+      document.getElementById('res-total').textContent = sc.total;
+      const ring = document.getElementById('res-ring');
+      const circ = 351.86;
+      ring.setAttribute('stroke', sc.ringColor);
+      setTimeout(() => {
+        ring.style.transition = 'stroke-dashoffset 0.7s ease';
+        ring.style.strokeDashoffset = String(circ * (1 - sc.total / 100));
+      }, 60);
+
+      const badge = document.getElementById('res-kktp-badge');
+      badge.textContent = sc.statusKktp;
+      badge.className = `badge ${sc.kktpBadge}`;
+
+      document.getElementById('res-iktp-count').textContent = `${sc.iktpPassed} / 5`;
+      document.getElementById('res-durasi').textContent = formatDurasi();
+      document.getElementById('res-hints').textContent = `${state.hints} kali`;
+      document.getElementById('res-salah').textContent = `${state.totalSalah} kali`;
+
+      document.getElementById('res-t1-val').textContent = `${sc.t1Score} / 100`;
+      document.getElementById('res-t2-val').textContent = `${sc.t2Score} / 100`;
+      document.getElementById('res-t3-val').textContent = `${sc.t3Score} / 100`;
+      document.getElementById('res-t1-bar').style.width = sc.t1Score + '%';
+      document.getElementById('res-t2-bar').style.width = sc.t2Score + '%';
+      document.getElementById('res-t3-bar').style.width = sc.t3Score + '%';
+
+      document.getElementById('res-iktp-list').innerHTML = sc.iktp.map(it => `
+        <div class="iktp-item ${it.pass ? 'pass' : 'need'}">
+          <div class="iktp-icon">${it.pass ? '&#10003;' : '!'}</div>
+          <div>
+            <div style="font-weight:700;color:var(--text);">${esc(it.label)}</div>
+            <div style="font-size:11.5px;color:${it.pass ? 'var(--ok)' : 'var(--warn)'};font-weight:600;">
+              ${it.pass ? 'Tercapai' : 'Perlu penguatan ringan'}
+            </div>
+          </div>
+        </div>
+      `).join('');
+
+      // Sinkronkan tombol kirim jika sudah terkirim; di mode SIAKAD kirim otomatis 1x
+      const btn = document.getElementById('btn-kirim-sheet');
+      const statusEl = document.getElementById('status-kirim');
+      if (state.sheetSent || siakad.sent) {
+        btn.disabled = true;
+        btn.textContent = siakad.active ? 'Tersimpan ke Tugas SIAKAD ✓' : 'Terkirim ke Google Sheet ✓';
+        btn.className = 'btn btn-success btn-block';
+        statusEl.textContent = siakad.active
+          ? 'Hasil berhasil disimpan ke SIAKAD Merdeka dan otomatis terhubung ke Nilai TP.'
+          : 'Data sudah dikirim ke Google Sheet guru. Simpan screenshot layar ini sebagai cadangan.';
+        statusEl.style.color = 'var(--ok)';
+      } else if (siakad.active && !siakad.sending) {
+        kirimKeGoogleSheet();
+      }
+    }
+
+    function buildPayload() {
+      const sc = calcScores();
+      const r1Done = T2_ROUNDS[1].items.filter(i => state.t2Placed[i.id]).length;
+      const r2Done = T2_ROUNDS[2].items.filter(i => state.t2Placed[i.id]).length;
+      const r3Done = T2_ROUNDS[3].items.filter(i => state.t2Placed[i.id]).length;
+      const catatan = `HW:${state.exploredHW.length}/13 SW:${state.exploredSW.length}/3 BW:${state.exploredBW.length}/5 | R1:${r1Done}/8 R2:${r2Done}/6 R3:${r3Done}/5 | 3A:${sc.score3A} 3B:${sc.score3B} 3C:${sc.score3C} | Salah:${state.totalSalah}`;
+
+      return {
+        studentId: state.studentId || '',
+        classId: state.classId || '',
+        nama: state.nama || '-',
+        kelas: state.kelas || '-',
+        nisn: state.nisn || '',
+        eksplorasi: sc.t1Score,
+        skorKlasifikasi: sc.t2Score,
+        skorKasus: sc.t3Score,
+        totalSkor: sc.total,
+        statusIktp: sc.statusKktp,
+        iktpTercapai: `${sc.iktpPassed}/5`,
+        hintDipakai: state.hints,
+        salah: state.totalSalah,
+        durasi: formatDurasi(),
+        catatan: catatan
+      };
+    }
+
+    async function kirimKeGoogleSheet() {
+      const btn = document.getElementById('btn-kirim-sheet');
+      const statusEl = document.getElementById('status-kirim');
+
+      if (state.sheetSent || siakad.sent) return;
+
+      if (siakad.active) {
+        if (siakad.sending) return;
+        siakad.sending = true;
+        btn.disabled = true;
+        btn.textContent = 'Menyimpan ke SIAKAD...';
+        statusEl.textContent = 'Menyimpan hasil praktikum ke database SIAKAD Merdeka...';
+        statusEl.style.color = '#475569';
+        try {
+          window.parent.postMessage(
+            Object.assign({ type: 'siakad-lab-result' }, buildPayload()),
+            window.location.origin
+          );
+        } catch (err) {
+          siakad.sending = false;
+          btn.disabled = false;
+          btn.textContent = 'Coba Simpan Lagi';
+          statusEl.textContent = 'Gagal mengirim hasil ke SIAKAD. Silakan tekan tombol coba lagi.';
+          statusEl.style.color = '#be123c';
+        }
+        return;
+      }
+
+      if (!SCRIPT_URL || SCRIPT_URL.includes('TEMPEL_URL')) {
+        sfx.hint();
+        statusEl.textContent = 'URL Google Sheet belum dipasang oleh guru. Gunakan tombol "Salin Ringkasan Teks" atau screenshot layar ini sebagai bukti.';
+        statusEl.style.color = '#b45309';
+        return;
+      }
+
+      const payload = buildPayload();
+      btn.disabled = true;
+      btn.textContent = 'Mengirim...';
+      statusEl.textContent = 'Menyimpan data ke Google Sheet guru...';
+      statusEl.style.color = '#475569';
+
+      try {
+        // Wajib text/plain + no-cors agar aman dari blokir CORS iframe Google Sites
+        await fetch(SCRIPT_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+
+        state.sheetSent = true;
+        saveState();
+        sfx.ok();
+        btn.textContent = 'Terkirim ke Google Sheet ✓';
+        btn.className = 'btn btn-success btn-block';
+        statusEl.textContent = 'Hasil berhasil dikirim ke Google Sheet guru. Tetap simpan screenshot layar ini sebagai arsip cadangan.';
+        statusEl.style.color = '#15803d';
+      } catch (err) {
+        sfx.err();
+        btn.disabled = false;
+        btn.textContent = 'Coba Kirim Lagi';
+        btn.className = 'btn btn-primary btn-block';
+        statusEl.textContent = 'Gagal terhubung. Periksa koneksi internet lalu tekan ulang, atau gunakan "Salin Ringkasan Teks" / screenshot.';
+        statusEl.style.color = '#be123c';
+      }
+    }
+
+    function copySummary() {
+      const p = buildPayload();
+      const text = [
+        'LAPORAN LAB KOMPUTER VIRTUAL SK.1 — SMAN 1 CILILIN',
+        `Nama: ${p.nama}`,
+        `Kelas: ${p.kelas}`,
+        `Tahap 1 (Eksplorasi): ${p.eksplorasi}/100`,
+        `Tahap 2 (Klasifikasi): ${p.skorKlasifikasi}/100`,
+        `Tahap 3 (Kasus & Perbaikan): ${p.skorKasus}/100`,
+        `Total Skor: ${p.totalSkor}/100 (${p.statusIktp})`,
+        `IKTP Tercapai: ${p.iktpTercapai} | Hint: ${p.hintDipakai}x | Durasi: ${p.durasi}`,
+        `Detail: ${p.catatan}`
+      ].join('\n');
+
+      const done = () => {
+        sfx.ok();
+        showFeedback('copy-feedback', 'ok', 'Ringkasan berhasil disalin! Tempel di Google Classroom atau WhatsApp sebagai cadangan.');
+      };
+
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      } else {
+        fallbackCopy(text, done);
+      }
+    }
+
+    function fallbackCopy(text, onDone) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.focus();
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        onDone();
+      } catch (e) {
+        showFeedback('copy-feedback', 'warn', 'Browser tidak mengizinkan salin otomatis. Silakan screenshot layar ini.');
+      }
+    }
+
+    function openRestartModal() {
+      openModal(
+        'Ulangi Simulasi dari Awal?',
+        'Seluruh progres saat ini di perangkat ini akan direset agar kamu bisa mencoba ulang dari Tahap 1.',
+        'Ya, Ulangi',
+        () => {
+          const keepSound = state.soundOn;
+          clearSavedState();
+          state = freshState();
+          state.soundOn = keepSound;
+          const btn = document.getElementById('btn-kirim-sheet');
+          btn.disabled = false;
+          btn.textContent = 'Kirim Hasil ke Google Sheet';
+          btn.className = 'btn btn-primary btn-block';
+          document.getElementById('status-kirim').textContent = 'Siap dikirim. Simpan screenshot layar ini sebagai cadangan bila jaringan sekolah sedang padat.';
+          document.getElementById('status-kirim').style.color = '#475569';
+          document.getElementById('in-nama').value = '';
+          document.getElementById('in-kelas').value = '';
+          document.getElementById('resume-banner').style.display = 'none';
+          goScreen('screen-welcome');
+        }
+      );
+    }
+
+    // Init UI awal
+    updateSoundUI();
+    updateChrome();
+
+    // Beri tahu parent SIAKAD Merdeka bahwa simulasi siap menerima roster kelas X 09–X 12
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'siakad-lab-ready' }, window.location.origin);
+      }
+    } catch (e) {}
+  </script>
+</body>
+</html>
