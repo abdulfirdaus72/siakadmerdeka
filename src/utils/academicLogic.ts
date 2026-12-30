@@ -1609,4 +1609,32 @@ export function parseStudentNicknameImportRows(
   };
 }
 
+export function sortClassesNaturally<T extends { gradeLevel: number; name: string }>(
+  items: T[]
+): T[] {
+  return items.slice().sort((a, b) => {
+    if (a.gradeLevel !== b.gradeLevel) return a.gradeLevel - b.gradeLevel;
+    return a.name.localeCompare(b.name, 'id', { numeric: true, sensitivity: 'base' });
+  });
+}
+
+export function normalizeTargetClassIds(
+  selectedIds: string[],
+  availableClassIds: string[],
+  fallbackClassId?: string
+): string[] {
+  const validSet = new Set(availableClassIds);
+  const seen = new Set<string>();
+  const cleaned: string[] = [];
+  for (const id of selectedIds) {
+    if (!id || !validSet.has(id) || seen.has(id)) continue;
+    seen.add(id);
+    cleaned.push(id);
+  }
+  if (cleaned.length === 0 && fallbackClassId && validSet.has(fallbackClassId)) {
+    return [fallbackClassId];
+  }
+  return cleaned;
+}
+
 

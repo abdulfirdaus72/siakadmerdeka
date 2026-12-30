@@ -218,22 +218,93 @@ export async function createSpreadsheetWithTabs(
   };
 }
 
-export async function findOrCreateDriveFolder(folderName: string): Promise<DriveFileItem> {
+export async function findOrCreateDriveFolder(
+  folderName: string,
+  parentId?: string
+): Promise<DriveFileItem> {
   const existing = await listDriveFiles({
     searchQuery: folderName,
     mimeFilter: 'folder',
-    pageSize: 10,
+    folderId: parentId,
+    pageSize: 15,
   });
   const exact = existing.find((f) => f.name.toLowerCase() === folderName.toLowerCase());
   if (exact) return exact;
+
+  const body: Record<string, unknown> = {
+    name: folderName,
+    mimeType: 'application/vnd.google-apps.folder',
+  };
+  if (parentId) {
+    body.parents = [parentId];
+  }
 
   return workspaceFetch<DriveFileItem>(
     'https://www.googleapis.com/drive/v3/files?fields=id,name,mimeType,webViewLink',
     {
       method: 'POST',
+      body: JSON.stringify(body),
+    }
+  );
+}
+
+export async function uploadBlobToDriveFolder(params: {
+  folderId: string;
+  fileName: string;
+  mimeType: string;
+  blob: Blob;
+}): Promise<DriveFileItem> {
+  const token = getWorkspaceAccessToken();
+  if (!token) {
+    throw new WorkspaceAuthError('Hubungkan akun Google Drive terlebih dahulu.');
+  }
+
+  const metadata = {
+    name: params.fileName,
+    mimeType: params.mimeType,
+    parents: [params.folderId],
+  };
+
+  const formData = new FormData();
+  formData.append(
+    'metadata',
+    new Blob([JSON.stringify(metadata)], { type: 'application/json' })
+  );
+  formData.append('file', params.blob, params.fileName);
+
+  const res = await fetch(
+    'https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,name,mimeType,webViewLink,modifiedTime,size',
+    {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      body: formData,
+    }
+  );
+
+  if (res.status === 401) {
+    clearWorkspaceAccessToken();
+    throw new WorkspaceAuthError();
+  }
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(
+      `Gagal mengunggah foto/scan ke Google Drive (${res.status})${errText ? `: ${errText.slice(0, 160)}` : '.'}`
+    );
+  }
+
+  return (await res.json()) as DriveFileItem;
+}
+
+export async function shareDriveFileAnyoneReader(fileId: string): Promise<void> {
+  await workspaceFetch(
+    `https://www.googleapis.com/drive/v3/files/${encodeURIComponent(fileId)}/permissions`,
+    {
+      method: 'POST',
       body: JSON.stringify({
-        name: folderName,
-        mimeType: 'application/vnd.google-apps.folder',
+        role: 'reader',
+        type: 'anyone',
       }),
     }
   );

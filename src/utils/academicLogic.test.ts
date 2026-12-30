@@ -18,6 +18,8 @@ import {
   parseStudentEmailImportRows,
   parseStudentImportRows,
   parseStudentNicknameImportRows,
+  normalizeTargetClassIds,
+  sortClassesNaturally,
   sortLearningObjectives,
 } from './academicLogic';
 import {
@@ -714,6 +716,27 @@ test('parseStudentNicknameImportRows matches NISN with leading-zero fallback, ov
   assert.equal(resNoOverwrite.updates.length, 1);
   assert.equal(resNoOverwrite.updates[0].studentId, 's-1');
   assert.equal(resNoOverwrite.skippedExistingCount, 1);
+});
+
+test('sortClassesNaturally and normalizeTargetClassIds handle grades, duplicates, and fallback', () => {
+  const cls = [
+    { id: 'c-12-10', gradeLevel: 12, name: 'XII 10' },
+    { id: 'c-10-2', gradeLevel: 10, name: 'X 2' },
+    { id: 'c-12-2', gradeLevel: 12, name: 'XII 2' },
+    { id: 'c-10-1', gradeLevel: 10, name: 'X 1' },
+  ];
+  assert.deepEqual(
+    sortClassesNaturally(cls).map((c) => c.name),
+    ['X 1', 'X 2', 'XII 2', 'XII 10']
+  );
+
+  const available = cls.map((c) => c.id);
+  assert.deepEqual(
+    normalizeTargetClassIds(['c-12-2', 'invalid', 'c-12-2', 'c-10-1'], available, 'c-10-2'),
+    ['c-12-2', 'c-10-1']
+  );
+  assert.deepEqual(normalizeTargetClassIds([], available, 'c-10-2'), ['c-10-2']);
+  assert.deepEqual(normalizeTargetClassIds(['bad'], available, 'also-bad'), []);
 });
 
 

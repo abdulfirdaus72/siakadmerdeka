@@ -57,16 +57,70 @@ export const AppShell: React.FC = () => {
     signOut,
     activeRole,
     activeUser,
+    users,
+    classes,
     switchRole,
+    switchPreviewUser,
     resetDemoData,
     updateOwnAccountNote,
     notifications,
   } = useAcademic();
   const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const [previewClassFilter, setPreviewClassFilter] = useState<string>('semua');
   const [noteInput, setNoteInput] = useState('');
   const [savingNote, setSavingNote] = useState(false);
   const [noteSavedMsg, setNoteSavedMsg] = useState<string | null>(null);
   const [noteErrorMsg, setNoteErrorMsg] = useState<string | null>(null);
+
+  const allStudents = React.useMemo(
+    () =>
+      users
+        .filter((u) => u.roleId === 'siswa')
+        .slice()
+        .sort((a, b) => a.name.localeCompare(b.name, 'id')),
+    [users]
+  );
+
+  const sortedClasses = React.useMemo(
+    () =>
+      classes
+        .slice()
+        .sort((a, b) => a.gradeLevel - b.gradeLevel || a.name.localeCompare(b.name, 'id')),
+    [classes]
+  );
+
+  const studentsWithoutClassCount = React.useMemo(
+    () => allStudents.filter((s) => !s.classId).length,
+    [allStudents]
+  );
+
+  const filteredPreviewStudents = React.useMemo(() => {
+    if (previewClassFilter === 'semua') return allStudents;
+    if (previewClassFilter === '__none__') return allStudents.filter((s) => !s.classId);
+    return allStudents.filter((s) => s.classId === previewClassFilter);
+  }, [allStudents, previewClassFilter]);
+
+  const classNameMap = React.useMemo(
+    () => new Map(classes.map((c) => [c.id, c.name])),
+    [classes]
+  );
+
+  const handlePreviewClassChange = (nextClassId: string) => {
+    setPreviewClassFilter(nextClassId);
+    const list =
+      nextClassId === 'semua'
+        ? allStudents
+        : nextClassId === '__none__'
+          ? allStudents.filter((s) => !s.classId)
+          : allStudents.filter((s) => s.classId === nextClassId);
+    if (list.length > 0) {
+      switchPreviewUser('siswa', list[0].id);
+    }
+  };
+
+  const handlePreviewStudentChange = (studentId: string) => {
+    switchPreviewUser('siswa', studentId);
+  };
 
   useEffect(() => {
     setNoteInput(currentAccount?.note ?? '');
@@ -154,9 +208,14 @@ export const AppShell: React.FC = () => {
 
   const handleSelectRole = (role: RoleId) => {
     switchRole(role);
+    if (role === 'siswa') {
+      setPreviewClassFilter('semua');
+    }
     const nextTabs = getTabsForRole(role);
     setActiveTab(nextTabs[0].id);
-    setRoleModalOpen(false);
+    if (role !== 'siswa') {
+      setRoleModalOpen(false);
+    }
   };
 
   const renderMainContent = () => {
@@ -497,18 +556,96 @@ export const AppShell: React.FC = () => {
         {/* Main Content Viewport */}
         <main className="min-w-0 flex-1 space-y-4">
           {isCloudAdmin && activeRole !== 'admin' && (
-            <div className="no-print flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-2.5 text-xs text-blue-900">
-              <span>
-                Anda sedang dalam <strong>Mode Pratinjau Admin</strong> sebagai{' '}
-                <strong>{currentRoleDef.name}</strong>.
-              </span>
-              <button
-                type="button"
-                onClick={() => handleSelectRole('admin')}
-                className="font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900"
-              >
-                Kembali ke Admin
-              </button>
+            <div className="no-print rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-xs text-blue-900 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span>
+                  Anda sedang dalam <strong>Mode Pratinjau Admin</strong> sebagai{' '}
+                  <strong>{currentRoleDef.name}</strong>
+                  {activeRole === 'siswa' && activeUser.id ? (
+                    <>
+                      {' '}
+                      · <strong>{activeUser.name}</strong>
+                      {activeUser.nickname ? ` (${activeUser.nickname})` : ''}
+                      {activeUser.classId && classNameMap.get(activeUser.classId)
+                        ? ` · Kelas ${classNameMap.get(activeUser.classId)}`
+                        : ''}
+                    </>
+                  ) : null}
+                  .
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleSelectRole('admin')}
+                  className="font-semibold text-blue-700 underline underline-offset-2 hover:text-blue-900 shrink-0"
+                >
+                  Kembali ke Admin
+                </button>
+              </div>
+
+              {activeRole === 'siswa' && allStudents.length > 0 && (
+                <div className="grid grid-cols-1 gap-2 border-t border-blue-200/70 pt-2.5 sm:grid-cols-2">
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11px] font-semibold text-blue-900">
+                      Filter Kelas Pratinjau
+                    </span>
+                    <select
+                      aria-label="Filter kelas pratinjau siswa"
+                      value={previewClassFilter}
+                      onChange={(e) => handlePreviewClassChange(e.target.value)}
+                      className="h-9 rounded-lg border border-blue-300 bg-white px-2.5 text-xs font-medium text-slate-900 focus:border-blue-700 focus:outline-none"
+                    >
+                      <option value="semua">Semua Kelas ({allStudents.length} siswa)</option>
+                      {sortedClasses.map((cls) => {
+                        const count = allStudents.filter((s) => s.classId === cls.id).length;
+                        return (
+                          <option key={cls.id} value={cls.id}>
+                            Kelas {cls.name} ({count} siswa)
+                          </option>
+                        );
+                      })}
+                      {studentsWithoutClassCount > 0 && (
+                        <option value="__none__">
+                          Belum Ada Kelas ({studentsWithoutClassCount} siswa)
+                        </option>
+                      )}
+                    </select>
+                  </label>
+
+                  <label className="flex flex-col gap-1">
+                    <span className="text-[11px] font-semibold text-blue-900">
+                      Pilih Siswa yang Ditinjau
+                    </span>
+                    <select
+                      aria-label="Pilih siswa yang ditinjau"
+                      value={
+                        filteredPreviewStudents.some((s) => s.id === activeUser.id)
+                          ? activeUser.id
+                          : filteredPreviewStudents[0]?.id ?? ''
+                      }
+                      onChange={(e) => handlePreviewStudentChange(e.target.value)}
+                      disabled={filteredPreviewStudents.length === 0}
+                      className="h-9 rounded-lg border border-blue-300 bg-white px-2.5 text-xs font-medium text-slate-900 focus:border-blue-700 focus:outline-none disabled:opacity-60"
+                    >
+                      {filteredPreviewStudents.length === 0 ? (
+                        <option value="">Tidak ada siswa di kelas ini</option>
+                      ) : (
+                        filteredPreviewStudents.map((stu) => {
+                          const clsLabel = stu.classId
+                            ? classNameMap.get(stu.classId) ?? '-'
+                            : 'Tanpa Kelas';
+                          const nick = stu.nickname ? ` (${stu.nickname})` : '';
+                          return (
+                            <option key={stu.id} value={stu.id}>
+                              {stu.name}
+                              {nick} — {clsLabel} · {stu.identifier}
+                            </option>
+                          );
+                        })
+                      )}
+                    </select>
+                  </label>
+                </div>
+              )}
             </div>
           )}
           {!isCloudAdmin && !isAccountLinked && (
@@ -592,25 +729,93 @@ export const AppShell: React.FC = () => {
             <div className="mt-4 space-y-2">
               {ROLES.map((role) => {
                 const selected = activeRole === role.id;
+                const isSiswaOption = role.id === 'siswa';
                 return (
-                  <button
-                    key={role.id}
-                    type="button"
-                    onClick={() => handleSelectRole(role.id)}
-                    className={`flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border p-3.5 text-left transition-colors ${
-                      selected
-                        ? 'border-blue-700 bg-blue-50/70'
-                        : 'border-slate-200 bg-white hover:bg-slate-50'
-                    }`}
-                  >
-                    <div>
-                      <p className="text-sm font-semibold text-slate-900">{role.name}</p>
-                      <p className="mt-0.5 text-xs text-slate-600">{role.description}</p>
-                    </div>
-                    {selected && (
-                      <Check className="h-5 w-5 shrink-0 text-blue-700" aria-hidden="true" />
+                  <div key={role.id} className="space-y-2">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectRole(role.id)}
+                      className={`flex min-h-[56px] w-full items-center justify-between gap-3 rounded-xl border p-3.5 text-left transition-colors ${
+                        selected
+                          ? 'border-blue-700 bg-blue-50/70'
+                          : 'border-slate-200 bg-white hover:bg-slate-50'
+                      }`}
+                    >
+                      <div>
+                        <p className="text-sm font-semibold text-slate-900">{role.name}</p>
+                        <p className="mt-0.5 text-xs text-slate-600">{role.description}</p>
+                      </div>
+                      {selected && (
+                        <Check className="h-5 w-5 shrink-0 text-blue-700" aria-hidden="true" />
+                      )}
+                    </button>
+
+                    {isSiswaOption && selected && allStudents.length > 0 && (
+                      <div className="rounded-xl border border-blue-200 bg-blue-50/60 p-3 space-y-2">
+                        <p className="text-xs font-semibold text-blue-950">
+                          Pilih Kelas & Siswa untuk Ditinjau
+                        </p>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <label className="flex flex-col gap-1">
+                            <span className="text-[11px] font-medium text-slate-700">Kelas</span>
+                            <select
+                              aria-label="Pilih kelas siswa di dialog pratinjau"
+                              value={previewClassFilter}
+                              onChange={(e) => handlePreviewClassChange(e.target.value)}
+                              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900"
+                            >
+                              <option value="semua">Semua Kelas ({allStudents.length})</option>
+                              {sortedClasses.map((cls) => {
+                                const count = allStudents.filter((s) => s.classId === cls.id).length;
+                                return (
+                                  <option key={cls.id} value={cls.id}>
+                                    Kelas {cls.name} ({count})
+                                  </option>
+                                );
+                              })}
+                              {studentsWithoutClassCount > 0 && (
+                                <option value="__none__">
+                                  Belum Ada Kelas ({studentsWithoutClassCount})
+                                </option>
+                              )}
+                            </select>
+                          </label>
+                          <label className="flex flex-col gap-1">
+                            <span className="text-[11px] font-medium text-slate-700">Siswa</span>
+                            <select
+                              aria-label="Pilih nama siswa di dialog pratinjau"
+                              value={
+                                filteredPreviewStudents.some((s) => s.id === activeUser.id)
+                                  ? activeUser.id
+                                  : filteredPreviewStudents[0]?.id ?? ''
+                              }
+                              onChange={(e) => handlePreviewStudentChange(e.target.value)}
+                              disabled={filteredPreviewStudents.length === 0}
+                              className="h-9 rounded-lg border border-slate-300 bg-white px-2.5 text-xs text-slate-900 disabled:opacity-60"
+                            >
+                              {filteredPreviewStudents.length === 0 ? (
+                                <option value="">Kosong</option>
+                              ) : (
+                                filteredPreviewStudents.map((stu) => (
+                                  <option key={stu.id} value={stu.id}>
+                                    {stu.name}
+                                    {stu.nickname ? ` (${stu.nickname})` : ''} — {stu.identifier}
+                                  </option>
+                                ))
+                              )}
+                            </select>
+                          </label>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setRoleModalOpen(false)}
+                          className="min-h-[38px] w-full rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800"
+                        >
+                          Lihat Kondisi Siswa Ini
+                        </button>
+                      </div>
                     )}
-                  </button>
+                  </div>
                 );
               })}
             </div>

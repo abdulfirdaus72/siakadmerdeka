@@ -4,6 +4,7 @@ import {
   BookOpen,
   CheckCircle2,
   Clock,
+  ExternalLink,
   FileText,
   Lock,
   PauseCircle,
@@ -14,6 +15,15 @@ import {
 import { useAcademic } from '../context/AcademicContext';
 import { LmsQuiz } from '../types/academic';
 import { calculateAttendanceStats } from '../utils/academicLogic';
+import {
+  buildUploadedSubmissionText,
+  clampFileNameForStorage,
+} from '../utils/scanUpload';
+import { isSafeHttpsUrl } from '../utils/workspaceExport';
+import {
+  AssignmentScanUploader,
+  type UploadedDriveAsset,
+} from './AssignmentScanUploader';
 import { ReportCardPrintView } from './ReportCardPrintView';
 
 interface SiswaViewsProps {
@@ -53,6 +63,9 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
   const [openSubmitId, setOpenSubmitId] = useState<string | null>(null);
   const [answerText, setAnswerText] = useState('');
   const [attachmentName, setAttachmentName] = useState('');
+  const [attachmentUrl, setAttachmentUrl] = useState('');
+  const [uploadedAssets, setUploadedAssets] = useState<UploadedDriveAsset[]>([]);
+  const [submittingAssignment, setSubmittingAssignment] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -675,11 +688,32 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                   <p className="text-sm text-slate-600 leading-relaxed">{asg.instructions}</p>
 
                   {mySub && (
-                    <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700">
+                    <div className="rounded-xl bg-slate-50 p-3 text-xs text-slate-700 space-y-1.5">
                       <p className="font-semibold text-slate-900">Kiriman Anda:</p>
-                      <p className="mt-0.5">{mySub.answerText}</p>
+                      <p className="whitespace-pre-line break-words">{mySub.answerText}</p>
+                      {(mySub.attachmentName || isSafeHttpsUrl(mySub.attachmentUrl)) && (
+                        <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                          {mySub.attachmentName && (
+                            <span className="inline-flex items-center gap-1 font-mono text-[11px] text-slate-700">
+                              <FileText className="h-3.5 w-3.5 text-blue-700" aria-hidden="true" />
+                              <span>{mySub.attachmentName}</span>
+                            </span>
+                          )}
+                          {isSafeHttpsUrl(mySub.attachmentUrl) && (
+                            <a
+                              href={mySub.attachmentUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 font-semibold text-blue-700 hover:underline"
+                            >
+                              <span>Buka di Google Drive</span>
+                              <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
+                            </a>
+                          )}
+                        </div>
+                      )}
                       {mySub.feedback && (
-                        <p className="mt-1.5 text-emerald-800">
+                        <p className="pt-1 text-emerald-800">
                           Catatan Guru: {mySub.feedback}
                         </p>
                       )}
@@ -693,6 +727,8 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                         setOpenSubmitId(asg.id);
                         setAnswerText('');
                         setAttachmentName('');
+                        setAttachmentUrl('');
+                        setUploadedAssets([]);
                         setErrorMsg(null);
                       }}
                       className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
@@ -706,46 +742,100 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                     <form
                       onSubmit={(e) => {
                         e.preventDefault();
-                        if (!answerText.trim()) {
-                          setErrorMsg('Isian jawaban tugas wajib diisi sebelum mengirim.');
+                        const finalAnswer = buildUploadedSubmissionText({
+                          note: answerText,
+                          uploadedFiles: uploadedAssets.map((u) => ({
+                            name: u.name,
+                            url: u.url,
+                          })),
+                        });
+                        if (!finalAnswer.trim()) {
+                          setErrorMsg(
+                            'Tuliskan jawaban atau unggah foto/scan tugas ke Google Drive sebelum mengirim.'
+                          );
                           return;
                         }
-                        submitAssignment(
-                          asg.id,
-                          activeUser.id,
-                          answerText.trim(),
-                          attachmentName.trim() || undefined
-                        );
-                        setOpenSubmitId(null);
-                        setToast('Tugas berhasil dikumpulkan!');
-                        setTimeout(() => setToast(null), 3000);
+                        setSubmittingAssignment(true);
+                        setErrorMsg(null);
+                        void (async () => {
+                          try {
+                            await submitAssignment(
+                              asg.id,
+                              activeUser.id,
+                              finalAnswer,
+                              attachmentName.trim()
+                                ? clampFileNameForStorage(attachmentName.trim())
+                                : undefined,
+                              attachmentUrl.trim() || undefined
+                            );
+                            setOpenSubmitId(null);
+                            setUploadedAssets([]);
+                            setAttachmentUrl('');
+                            setAttachmentName('');
+                            setToast('Tugas berhasil dikumpulkan!');
+                            setTimeout(() => setToast(null), 3500);
+                          } catch (err) {
+                            setErrorMsg(
+                              err instanceof Error
+                                ? err.message
+                                : 'Gagal mengirim tugas ke server.'
+                            );
+                          } finally {
+                            setSubmittingAssignment(false);
+                          }
+                        })();
                       }}
                       className="space-y-3 border-t border-slate-100 pt-3"
                     >
+                      <AssignmentScanUploader
+                        assignmentTitle={asg.title}
+                        subjectName={subj?.name}
+                        studentName={activeUser.name}
+                        studentIdentifier={activeUser.identifier}
+                        uploadedFiles={uploadedAssets}
+                        onUploaded={({ files, primaryName, primaryUrl }) => {
+                          setUploadedAssets(files);
+                          setAttachmentName(primaryName);
+                          setAttachmentUrl(primaryUrl);
+                          setErrorMsg(null);
+                        }}
+                        onClearUploaded={() => {
+                          setUploadedAssets([]);
+                          setAttachmentName('');
+                          setAttachmentUrl('');
+                        }}
+                      />
                       <textarea
                         rows={3}
                         value={answerText}
                         onChange={(e) => setAnswerText(e.target.value)}
-                        placeholder="Tuliskan ringkasan jawaban atau tautan dokumen tugas Anda..."
+                        placeholder="Tuliskan ringkasan jawaban atau catatan tambahan untuk guru (opsional jika sudah upload foto/scan)..."
                         className="w-full rounded-xl border border-slate-200 p-3 text-sm"
                       />
                       <input
                         type="text"
                         value={attachmentName}
                         onChange={(e) => setAttachmentName(e.target.value)}
-                        placeholder="Nama berkas lampiran (opsional, misal: Tugas_Ananda.pdf)"
+                        placeholder="Nama berkas lampiran (otomatis terisi setelah upload foto/scan)"
                         className="h-11 w-full rounded-xl border border-slate-200 px-3 text-xs"
                       />
                       <div className="flex items-center gap-2">
                         <button
                           type="submit"
-                          className="min-h-[44px] rounded-xl bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800"
+                          disabled={submittingAssignment}
+                          className="min-h-[44px] rounded-xl bg-blue-700 px-4 py-2 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
                         >
-                          Kirim Jawaban
+                          {submittingAssignment ? 'Mengirim...' : 'Kirim Jawaban'}
                         </button>
                         <button
                           type="button"
-                          onClick={() => setOpenSubmitId(null)}
+                          disabled={submittingAssignment}
+                          onClick={() => {
+                            setOpenSubmitId(null);
+                            setUploadedAssets([]);
+                            setAttachmentUrl('');
+                            setAttachmentName('');
+                          }}
                           className="min-h-[44px] rounded-xl border border-slate-200 px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50"
                         >
                           Batal

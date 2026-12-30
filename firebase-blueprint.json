@@ -196,6 +196,7 @@
         "submittedAt": { "type": "string", "maxLength": 64 },
         "answerText": { "type": "string", "minLength": 1, "maxLength": 4000 },
         "attachmentName": { "type": "string", "maxLength": 200 },
+        "attachmentUrl": { "type": "string", "maxLength": 500 },
         "status": { "type": "string", "enum": ["Terkumpul", "Terlambat", "Dinilai"] },
         "score": { "type": "number" },
         "feedback": { "type": "string", "maxLength": 1000 },

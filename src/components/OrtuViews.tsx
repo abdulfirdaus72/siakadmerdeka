@@ -296,6 +296,16 @@ export const OrtuViews: React.FC<OrtuViewsProps> = ({ activeTab, onNavigateTab }
                       {subj?.name} · Tenggat {new Date(asg.deadline).toLocaleDateString('id-ID')}
                     </p>
                     <h2 className="mt-1 text-sm font-semibold text-slate-900">{asg.title}</h2>
+                    {sub?.attachmentUrl && /^https:\/\//i.test(sub.attachmentUrl) && (
+                      <a
+                        href={sub.attachmentUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="mt-1 inline-block text-[11px] font-semibold text-blue-700 hover:underline"
+                      >
+                        Lihat Lampiran Google Drive{sub.attachmentName ? ` (${sub.attachmentName})` : ''} &rarr;
+                      </a>
+                    )}
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
                     <span

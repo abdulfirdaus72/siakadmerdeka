@@ -122,6 +122,7 @@ interface AcademicContextValue extends AcademicState {
   activeUser: AcademicUser;
   hasRegisteredUserForActiveRole: boolean;
   switchRole: (role: RoleId) => void;
+  switchPreviewUser: (role: RoleId, userId: string) => void;
   resetDemoData: () => void;
   updateOwnAccountNote: (note: string) => Promise<void>;
   updateAccountAccess: (
@@ -238,8 +239,9 @@ interface AcademicContextValue extends AcademicState {
     assignmentId: string,
     studentId: string,
     answerText: string,
-    attachmentName?: string
-  ) => void;
+    attachmentName?: string,
+    attachmentUrl?: string
+  ) => Promise<void>;
   submitQuizAttempt: (
     quizId: string,
     studentId: string,
@@ -919,6 +921,7 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         submittedAt: String(d.submittedAt ?? ''),
         answerText: String(d.answerText ?? ''),
         attachmentName: d.attachmentName ? String(d.attachmentName) : undefined,
+        attachmentUrl: d.attachmentUrl ? String(d.attachmentUrl) : undefined,
         status: (d.status as LmsSubmission['status']) ?? 'Terkumpul',
         score: typeof d.score === 'number' ? d.score : undefined,
         feedback: d.feedback ? String(d.feedback) : undefined,
@@ -1356,6 +1359,17 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...prev,
       activeRole: role,
       activeUserId: firstUser?.id ?? '',
+    }));
+  };
+
+  const switchPreviewUser = (role: RoleId, userId: string) => {
+    if (!canPreviewRoles(isCloudAdmin)) return;
+    const targetUser = state.users.find((u) => u.id === userId && u.roleId === role);
+    if (!targetUser) return;
+    setState((prev) => ({
+      ...prev,
+      activeRole: role,
+      activeUserId: targetUser.id,
     }));
   };
 
@@ -2635,12 +2649,13 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     })();
   };
 
-  const submitAssignment = (
+  const submitAssignment = async (
     assignmentId: string,
     studentId: string,
     answerText: string,
-    attachmentName?: string
-  ) => {
+    attachmentName?: string,
+    attachmentUrl?: string
+  ): Promise<void> => {
     const ownerUid = requireOwnerUid();
     const assignment = state.assignments.find((a) => a.id === assignmentId);
     const nowIso = new Date().toISOString();
@@ -2659,14 +2674,20 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       updatedAt: serverTimestamp(),
     };
     if (attachmentName) payload.attachmentName = clampText(attachmentName, 200);
+    if (attachmentUrl && attachmentUrl.trim().startsWith('https://')) {
+      payload.attachmentUrl = clampText(attachmentUrl.trim(), 500);
+    }
 
-    void (async () => {
-      try {
-        await setDoc(doc(db, 'lms_submissions', id), payload);
-      } catch (err) {
-        reportError(err, OperationType.CREATE, `lms_submissions/${id}`);
-      }
-    })();
+    try {
+      await setDoc(doc(db, 'lms_submissions', id), payload);
+    } catch (err) {
+      console.error('Firestore Submit Assignment Error:', {
+        operationType: OperationType.CREATE,
+        path: `lms_submissions/${id}`,
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw new Error(formatLmsItemError(err, 'pengumpulan tugas', 'menyimpan'));
+    }
   };
 
   const submitQuizAttempt = async (
@@ -3112,6 +3133,7 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         activeUser,
         hasRegisteredUserForActiveRole,
         switchRole,
+        switchPreviewUser,
         resetDemoData,
         updateOwnAccountNote,
         updateAccountAccess,

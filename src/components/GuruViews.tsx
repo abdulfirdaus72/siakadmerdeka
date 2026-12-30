@@ -31,6 +31,7 @@ import {
 } from '../types/academic';
 import {
   computeSubjectGrade,
+  normalizeTargetClassIds,
   normalizeTPInput,
   sortLearningObjectives,
 } from '../utils/academicLogic';
@@ -46,6 +47,7 @@ import { createCalendarEvent, ensureWorkspaceToken } from '../lib/googleWorkspac
 import { ClassroomFormsPanel } from './ClassroomFormsPanel';
 import { DriveFilePickerModal } from './DriveFilePickerModal';
 import { GmailComposeModal } from './GmailComposeModal';
+import { TargetClassesSelector } from './TargetClassesSelector';
 
 interface GuruViewsProps {
   activeTab: string;
@@ -121,6 +123,9 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
   const [matResourceUrl, setMatResourceUrl] = useState('');
   const [matAttachmentName, setMatAttachmentName] = useState('');
   const [drivePickerOpen, setDrivePickerOpen] = useState(false);
+  const [targetClassIds, setTargetClassIds] = useState<string[]>(
+    classes[0]?.id ? [classes[0].id] : []
+  );
 
   // Assignment form
   const [editingAssignmentId, setEditingAssignmentId] = useState<string | null>(null);
@@ -241,6 +246,7 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
     setQuizOptB('');
     setQuizOptC('');
     setQuizCorrectIdx(0);
+    setTargetClassIds(selectedClassId ? [selectedClassId] : []);
   }, [selectedSubjectId, selectedClassId]);
 
   // Populate attendance draft when date/class/subject changes
@@ -575,20 +581,39 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
           setShowNewForm(false);
           showToast('Perubahan materi berhasil disimpan.');
         } else {
-          addMaterial({
-            subjectId: selectedSubjectId,
-            classId: selectedClassId,
-            teacherId: activeUser.id,
-            tpId: matTpId || subjectTps[0]?.id || '',
-            title: matTitle.trim(),
-            summary: matSummary.trim(),
-            resourceType: matType,
-            attachmentName: nextAttachment,
-            resourceUrl: nextUrl,
-          });
+          const validTargets = normalizeTargetClassIds(
+            targetClassIds,
+            classes.map((c) => c.id)
+          );
+          if (validTargets.length === 0) {
+            setFormError('Pilih minimal 1 kelas tujuan untuk mempublikasikan materi.');
+            return;
+          }
+          for (const clsId of validTargets) {
+            addMaterial({
+              subjectId: selectedSubjectId,
+              classId: clsId,
+              teacherId: activeUser.id,
+              tpId: matTpId || subjectTps[0]?.id || '',
+              title: matTitle.trim(),
+              summary: matSummary.trim(),
+              resourceType: matType,
+              attachmentName: nextAttachment,
+              resourceUrl: nextUrl,
+            });
+          }
+          const classNames = validTargets
+            .map((id) => classes.find((c) => c.id === id)?.name)
+            .filter(Boolean)
+            .join(', ');
           resetMaterialForm();
+          setTargetClassIds(selectedClassId ? [selectedClassId] : []);
           setShowNewForm(false);
-          showToast('Materi baru berhasil dipublikasikan ke siswa.');
+          showToast(
+            validTargets.length > 1
+              ? `Materi baru berhasil dipublikasikan ke ${validTargets.length} kelas (${classNames}).`
+              : `Materi baru berhasil dipublikasikan ke kelas ${classNames || 'terpilih'}.`
+          );
         }
       } catch (err) {
         setFormError(err instanceof Error ? err.message : 'Gagal menyimpan materi.');
@@ -662,19 +687,38 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
           setShowNewForm(false);
           showToast('Perubahan tugas berhasil disimpan.');
         } else {
-          addAssignment({
-            subjectId: selectedSubjectId,
-            classId: selectedClassId,
-            teacherId: activeUser.id,
-            tpId: asgTpId || subjectTps[0]?.id || '',
-            title: asgTitle.trim(),
-            instructions: asgInstructions.trim(),
-            deadline: nextDeadline,
-            maxScore: nextMaxScore,
-          });
+          const validTargets = normalizeTargetClassIds(
+            targetClassIds,
+            classes.map((c) => c.id)
+          );
+          if (validTargets.length === 0) {
+            setFormError('Pilih minimal 1 kelas tujuan untuk menerbitkan tugas.');
+            return;
+          }
+          for (const clsId of validTargets) {
+            addAssignment({
+              subjectId: selectedSubjectId,
+              classId: clsId,
+              teacherId: activeUser.id,
+              tpId: asgTpId || subjectTps[0]?.id || '',
+              title: asgTitle.trim(),
+              instructions: asgInstructions.trim(),
+              deadline: nextDeadline,
+              maxScore: nextMaxScore,
+            });
+          }
+          const classNames = validTargets
+            .map((id) => classes.find((c) => c.id === id)?.name)
+            .filter(Boolean)
+            .join(', ');
           resetAssignmentForm();
+          setTargetClassIds(selectedClassId ? [selectedClassId] : []);
           setShowNewForm(false);
-          showToast('Tugas baru ditambahkan dan siap dikerjakan siswa.');
+          showToast(
+            validTargets.length > 1
+              ? `Tugas baru berhasil diterbitkan ke ${validTargets.length} kelas (${classNames}).`
+              : `Tugas baru ditambahkan ke kelas ${classNames || 'terpilih'} dan siap dikerjakan siswa.`
+          );
         }
       } catch (err) {
         setFormError(err instanceof Error ? err.message : 'Gagal menyimpan tugas.');
@@ -770,20 +814,39 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
           setShowNewForm(false);
           showToast('Perubahan kuis online berhasil disimpan.');
         } else {
-          addQuiz({
-            subjectId: selectedSubjectId,
-            classId: selectedClassId,
-            tpId: quizTpId || subjectTps[0]?.id || '',
-            title: quizTitle.trim(),
-            durationMinutes: nextDuration,
-            isPublished: quizPublished,
-            isOpen: false,
-            penaltyPerViolation: nextPenalty,
-            questions: nextQuestions,
-          });
+          const validTargets = normalizeTargetClassIds(
+            targetClassIds,
+            classes.map((c) => c.id)
+          );
+          if (validTargets.length === 0) {
+            setFormError('Pilih minimal 1 kelas tujuan untuk menerbitkan kuis online.');
+            return;
+          }
+          for (const clsId of validTargets) {
+            addQuiz({
+              subjectId: selectedSubjectId,
+              classId: clsId,
+              tpId: quizTpId || subjectTps[0]?.id || '',
+              title: quizTitle.trim(),
+              durationMinutes: nextDuration,
+              isPublished: quizPublished,
+              isOpen: false,
+              penaltyPerViolation: nextPenalty,
+              questions: nextQuestions,
+            });
+          }
+          const classNames = validTargets
+            .map((id) => classes.find((c) => c.id === id)?.name)
+            .filter(Boolean)
+            .join(', ');
           resetQuizForm();
+          setTargetClassIds(selectedClassId ? [selectedClassId] : []);
           setShowNewForm(false);
-          showToast('Kuis online berhasil dibuat (status Dijeda). Klik "Mulai" saat siswa siap mengerjakan.');
+          showToast(
+            validTargets.length > 1
+              ? `Kuis online berhasil dibuat untuk ${validTargets.length} kelas (${classNames}) dengan status Dijeda.`
+              : `Kuis online berhasil dibuat untuk kelas ${classNames || 'terpilih'} (status Dijeda). Klik "Mulai" saat siswa siap mengerjakan.`
+          );
         }
       } catch (err) {
         setFormError(err instanceof Error ? err.message : 'Gagal menyimpan kuis.');
@@ -1183,6 +1246,16 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                 className="mt-1 w-full rounded-xl border border-slate-200 p-3 text-sm"
               />
             </div>
+            {!editingMaterialId && (
+              <TargetClassesSelector
+                classes={classes}
+                subjectClassIds={currentSubject?.classIds}
+                selectedClassIds={targetClassIds}
+                currentClassId={selectedClassId}
+                onChange={setTargetClassIds}
+                label="Terbitkan Materi ke Kelas"
+              />
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="submit"
@@ -1197,7 +1270,11 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                 ) : (
                   <>
                     <Send className="h-4 w-4" aria-hidden="true" />
-                    <span>Publikasikan Materi</span>
+                    <span>
+                      {targetClassIds.length > 1
+                        ? `Publikasikan Materi (${targetClassIds.length} Kelas)`
+                        : 'Publikasikan Materi'}
+                    </span>
                   </>
                 )}
               </button>
@@ -1302,6 +1379,16 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                 className="mt-1 w-full rounded-xl border border-slate-200 p-3 text-sm"
               />
             </div>
+            {!editingAssignmentId && (
+              <TargetClassesSelector
+                classes={classes}
+                subjectClassIds={currentSubject?.classIds}
+                selectedClassIds={targetClassIds}
+                currentClassId={selectedClassId}
+                onChange={setTargetClassIds}
+                label="Terbitkan Tugas ke Kelas"
+              />
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="submit"
@@ -1316,7 +1403,11 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                 ) : (
                   <>
                     <Send className="h-4 w-4" aria-hidden="true" />
-                    <span>Terbitkan Tugas</span>
+                    <span>
+                      {targetClassIds.length > 1
+                        ? `Terbitkan Tugas (${targetClassIds.length} Kelas)`
+                        : 'Terbitkan Tugas'}
+                    </span>
                   </>
                 )}
               </button>
@@ -1476,6 +1567,16 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                 <option value={2}>Opsi C</option>
               </select>
             </div>
+            {!editingQuizId && (
+              <TargetClassesSelector
+                classes={classes}
+                subjectClassIds={currentSubject?.classIds}
+                selectedClassIds={targetClassIds}
+                currentClassId={selectedClassId}
+                onChange={setTargetClassIds}
+                label="Terbitkan Kuis Online ke Kelas"
+              />
+            )}
             <div className="flex flex-wrap items-center gap-2">
               <button
                 type="submit"
@@ -1490,7 +1591,11 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                 ) : (
                   <>
                     <Send className="h-4 w-4" aria-hidden="true" />
-                    <span>Terbitkan Kuis</span>
+                    <span>
+                      {targetClassIds.length > 1
+                        ? `Terbitkan Kuis (${targetClassIds.length} Kelas)`
+                        : 'Terbitkan Kuis'}
+                    </span>
                   </>
                 )}
               </button>
@@ -1945,9 +2050,28 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                                     </span>
                                   )}
                                 </p>
-                                <p className="mt-0.5 text-xs text-slate-600 truncate">
+                                <p className="mt-0.5 text-xs text-slate-600 whitespace-pre-line break-words line-clamp-3">
                                   {sub.answerText}
                                 </p>
+                                {(sub.attachmentName || isSafeHttpsUrl(sub.attachmentUrl)) && (
+                                  <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px]">
+                                    {sub.attachmentName && (
+                                      <span className="font-mono text-slate-700">
+                                        {sub.attachmentName}
+                                      </span>
+                                    )}
+                                    {isSafeHttpsUrl(sub.attachmentUrl) && (
+                                      <a
+                                        href={sub.attachmentUrl}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="font-semibold text-blue-700 hover:underline"
+                                      >
+                                        Buka Lampiran Google Drive &rarr;
+                                      </a>
+                                    )}
+                                  </div>
+                                )}
                               </div>
 
                               {!isEditing ? (

@@ -142,6 +142,7 @@ export interface LmsSubmission {
   submittedAt: string;
   answerText: string;
   attachmentName?: string;
+  attachmentUrl?: string;
   status: Exclude<SubmissionStatus, 'Belum Dikumpulkan'>;
   score?: number;
   feedback?: string;

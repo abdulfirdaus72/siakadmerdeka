@@ -283,13 +283,14 @@ service cloud.firestore {
 
     function isValidLmsSubmission(data) {
       return data.keys().hasAll(['id', 'assignmentId', 'studentId', 'submittedAt', 'answerText', 'status', 'ownerUid', 'createdAt', 'updatedAt']) &&
-        data.keys().hasOnly(['id', 'assignmentId', 'studentId', 'submittedAt', 'answerText', 'attachmentName', 'status', 'score', 'feedback', 'ownerUid', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'assignmentId', 'studentId', 'submittedAt', 'answerText', 'attachmentName', 'attachmentUrl', 'status', 'score', 'feedback', 'ownerUid', 'createdAt', 'updatedAt']) &&
         isValidId(data.id) &&
         isValidId(data.assignmentId) &&
         isValidId(data.studentId) &&
         data.submittedAt is string && data.submittedAt.size() <= 64 &&
         data.answerText is string && data.answerText.size() >= 1 && data.answerText.size() <= 4000 &&
         isOptionalString(data, 'attachmentName', 200) &&
+        isOptionalString(data, 'attachmentUrl', 500) &&
         data.status in ['Terkumpul', 'Terlambat', 'Dinilai'] &&
         (!('score' in data) || (data.score is number && data.score >= 0 && data.score <= 100)) &&
         isOptionalString(data, 'feedback', 1000);
