@@ -60,6 +60,7 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
     submitAssignment,
     submitQuizAttempt,
     supabaseQuizNotice,
+    supabaseAssignmentNotice,
   } = useAcademic();
 
   const studentClass = classes.find((c) => c.id === activeUser.classId);
@@ -835,6 +836,11 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
 
         {lmsSection === 'tugas' && (
           <div className="space-y-3">
+            {supabaseAssignmentNotice && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+                {supabaseAssignmentNotice}
+              </div>
+            )}
             {filteredAssignments.length === 0 ? (
               <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
                 Belum ada tugas yang diberikan untuk kelas ini.

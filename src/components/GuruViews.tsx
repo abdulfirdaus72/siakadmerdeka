@@ -108,6 +108,9 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
     supabaseQuizNotice,
     legacyFirestoreQuizCount,
     importLegacyFirestoreQuizzes,
+    supabaseAssignmentNotice,
+    legacyFirestoreAssignmentCount,
+    importLegacyFirestoreAssignments,
     gradeSubmission,
     deleteSubmission,
     saveAttendanceBatch,
@@ -115,6 +118,7 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
     updateStudentGrade,
   } = useAcademic();
   const [importingLegacyQuizzes, setImportingLegacyQuizzes] = useState(false);
+  const [importingLegacyAssignments, setImportingLegacyAssignments] = useState(false);
   const [confirmClearAllLms, setConfirmClearAllLms] = useState(false);
   const [isClearingAllLms, setIsClearingAllLms] = useState(false);
 
@@ -2115,6 +2119,41 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
 
         {lmsSubTab === 'tugas' && (
           <div className="space-y-4">
+            {supabaseAssignmentNotice && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs font-medium text-amber-900">
+                {supabaseAssignmentNotice}
+              </div>
+            )}
+            {legacyFirestoreAssignmentCount > 0 && !supabaseAssignmentNotice && (
+              <div className="flex flex-col gap-2 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs font-medium text-blue-900">
+                  Ditemukan <span className="font-mono font-bold">{legacyFirestoreAssignmentCount}</span> tugas lama di database sebelumnya yang belum disalin ke Supabase.
+                </p>
+                <button
+                  type="button"
+                  disabled={importingLegacyAssignments}
+                  onClick={async () => {
+                    setImportingLegacyAssignments(true);
+                    setFormError(null);
+                    try {
+                      const count = await importLegacyFirestoreAssignments();
+                      showToast(`${count} tugas lama berhasil disalin ke Supabase.`);
+                    } catch (err) {
+                      setFormError(
+                        err instanceof Error ? err.message : 'Gagal menyalin tugas lama.'
+                      );
+                    } finally {
+                      setImportingLegacyAssignments(false);
+                    }
+                  }}
+                  className="min-h-[38px] shrink-0 rounded-lg bg-blue-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-blue-800 disabled:opacity-60"
+                >
+                  {importingLegacyAssignments
+                    ? 'Menyalin...'
+                    : `Salin ${legacyFirestoreAssignmentCount} Tugas Lama`}
+                </button>
+              </div>
+            )}
             {classAssignments.length === 0 ? (
               <div className="rounded-2xl border border-slate-200 bg-white p-8 text-center text-sm text-slate-500">
                 Belum ada tugas untuk kelas dan mapel ini.

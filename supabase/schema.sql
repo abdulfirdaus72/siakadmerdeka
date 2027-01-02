@@ -229,7 +229,150 @@ CREATE POLICY quiz_attempts_delete ON public.quiz_attempts
     )
   );
 
--- 6. Aktifkan Realtime agar tombol Mulai / Pause & hasil kuis sinkron cepat
+-- 2b. Tabel tugas (lms_assignments)
+CREATE TABLE IF NOT EXISTS public.lms_assignments (
+  id TEXT PRIMARY KEY CHECK (id ~ '^[a-zA-Z0-9_-]{1,128}$'),
+  subject_id TEXT NOT NULL CHECK (char_length(subject_id) BETWEEN 1 AND 128),
+  class_id TEXT NOT NULL CHECK (char_length(class_id) BETWEEN 1 AND 128),
+  teacher_id TEXT NOT NULL DEFAULT '' CHECK (char_length(teacher_id) <= 128),
+  tp_id TEXT NOT NULL DEFAULT '' CHECK (char_length(tp_id) <= 128),
+  title TEXT NOT NULL CHECK (char_length(title) BETWEEN 1 AND 200),
+  instructions TEXT NOT NULL CHECK (char_length(instructions) BETWEEN 1 AND 4000),
+  deadline TEXT NOT NULL DEFAULT '' CHECK (char_length(deadline) <= 64),
+  max_score NUMERIC(5,2) NOT NULL DEFAULT 100 CHECK (max_score >= 1 AND max_score <= 100),
+  interactive_url TEXT NOT NULL DEFAULT '' CHECK (char_length(interactive_url) <= 500),
+  interactive_title TEXT NOT NULL DEFAULT '' CHECK (char_length(interactive_title) <= 200),
+  single_attempt BOOLEAN NOT NULL DEFAULT false,
+  assignment_created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  owner_uid TEXT NOT NULL CHECK (char_length(owner_uid) BETWEEN 1 AND 128),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_lms_assignments_class_id ON public.lms_assignments (class_id);
+CREATE INDEX IF NOT EXISTS idx_lms_assignments_subject_id ON public.lms_assignments (subject_id);
+
+-- 3b. Tabel pengumpulan tugas siswa (lms_submissions)
+--     UNIQUE (assignment_id, student_id) menjamin 1x pengumpulan per tugas
+--     sampai guru menghapus baris tersebut lewat tombol Reset.
+--     ON DELETE CASCADE otomatis menghapus semua pengumpulan saat tugas dihapus.
+CREATE TABLE IF NOT EXISTS public.lms_submissions (
+  id TEXT PRIMARY KEY CHECK (id ~ '^[a-zA-Z0-9_-]{1,128}$'),
+  assignment_id TEXT NOT NULL REFERENCES public.lms_assignments(id) ON DELETE CASCADE,
+  student_id TEXT NOT NULL CHECK (student_id ~ '^[a-zA-Z0-9_-]{1,128}$'),
+  submitted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  answer_text TEXT NOT NULL CHECK (char_length(answer_text) BETWEEN 1 AND 4000),
+  attachment_name TEXT CHECK (attachment_name IS NULL OR char_length(attachment_name) <= 200),
+  attachment_url TEXT CHECK (attachment_url IS NULL OR char_length(attachment_url) <= 500),
+  status TEXT NOT NULL DEFAULT 'Terkumpul' CHECK (status IN ('Terkumpul', 'Terlambat', 'Dinilai')),
+  score NUMERIC(5,2) CHECK (score IS NULL OR (score >= 0 AND score <= 100)),
+  feedback TEXT CHECK (feedback IS NULL OR char_length(feedback) <= 1000),
+  owner_uid TEXT NOT NULL CHECK (char_length(owner_uid) BETWEEN 1 AND 128),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+  CONSTRAINT lms_submissions_one_per_student UNIQUE (assignment_id, student_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_lms_submissions_assignment_id ON public.lms_submissions (assignment_id);
+CREATE INDEX IF NOT EXISTS idx_lms_submissions_student_id ON public.lms_submissions (student_id);
+CREATE INDEX IF NOT EXISTS idx_lms_submissions_owner_uid ON public.lms_submissions (owner_uid);
+
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.lms_assignments TO anon, authenticated;
+GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.lms_submissions TO anon, authenticated;
+
+ALTER TABLE public.lms_assignments ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.lms_submissions ENABLE ROW LEVEL SECURITY;
+
+-- Policy: lms_assignments
+DROP POLICY IF EXISTS lms_assignments_select ON public.lms_assignments;
+CREATE POLICY lms_assignments_select ON public.lms_assignments
+  FOR SELECT TO anon, authenticated
+  USING (public.fb_is_verified());
+
+DROP POLICY IF EXISTS lms_assignments_insert ON public.lms_assignments;
+CREATE POLICY lms_assignments_insert ON public.lms_assignments
+  FOR INSERT TO anon, authenticated
+  WITH CHECK (
+    public.fb_is_staff()
+    AND owner_uid = public.fb_uid()
+  );
+
+DROP POLICY IF EXISTS lms_assignments_update ON public.lms_assignments;
+CREATE POLICY lms_assignments_update ON public.lms_assignments
+  FOR UPDATE TO anon, authenticated
+  USING (public.fb_is_staff() OR (public.fb_is_verified() AND owner_uid = public.fb_uid()))
+  WITH CHECK (public.fb_is_staff() OR (public.fb_is_verified() AND owner_uid = public.fb_uid()));
+
+DROP POLICY IF EXISTS lms_assignments_delete ON public.lms_assignments;
+CREATE POLICY lms_assignments_delete ON public.lms_assignments
+  FOR DELETE TO anon, authenticated
+  USING (public.fb_is_staff() OR (public.fb_is_verified() AND owner_uid = public.fb_uid()));
+
+-- Policy: lms_submissions
+DROP POLICY IF EXISTS lms_submissions_select ON public.lms_submissions;
+CREATE POLICY lms_submissions_select ON public.lms_submissions
+  FOR SELECT TO anon, authenticated
+  USING (
+    public.fb_is_verified() AND (
+      public.fb_is_staff()
+      OR owner_uid = public.fb_uid()
+      OR EXISTS (
+        SELECT 1 FROM public.lms_assignments a
+        WHERE a.id = lms_submissions.assignment_id AND a.owner_uid = public.fb_uid()
+      )
+    )
+  );
+
+DROP POLICY IF EXISTS lms_submissions_insert ON public.lms_submissions;
+CREATE POLICY lms_submissions_insert ON public.lms_submissions
+  FOR INSERT TO anon, authenticated
+  WITH CHECK (
+    public.fb_is_verified()
+    AND owner_uid = public.fb_uid()
+    AND (score IS NULL OR (score >= 0 AND score <= 100))
+    AND EXISTS (SELECT 1 FROM public.lms_assignments a WHERE a.id = lms_submissions.assignment_id)
+    AND (
+      public.fb_is_staff()
+      OR (score IS NULL AND status IN ('Terkumpul', 'Terlambat'))
+      OR EXISTS (
+        SELECT 1 FROM public.lms_assignments a
+        WHERE a.id = lms_submissions.assignment_id
+          AND char_length(trim(a.interactive_url)) > 0
+          AND (score IS NULL OR score <= a.max_score)
+      )
+    )
+  );
+
+DROP POLICY IF EXISTS lms_submissions_update ON public.lms_submissions;
+CREATE POLICY lms_submissions_update ON public.lms_submissions
+  FOR UPDATE TO anon, authenticated
+  USING (
+    public.fb_is_staff()
+    OR EXISTS (
+      SELECT 1 FROM public.lms_assignments a
+      WHERE a.id = lms_submissions.assignment_id AND a.owner_uid = public.fb_uid()
+    )
+  )
+  WITH CHECK (
+    public.fb_is_staff()
+    OR EXISTS (
+      SELECT 1 FROM public.lms_assignments a
+      WHERE a.id = lms_submissions.assignment_id AND a.owner_uid = public.fb_uid()
+    )
+  );
+
+DROP POLICY IF EXISTS lms_submissions_delete ON public.lms_submissions;
+CREATE POLICY lms_submissions_delete ON public.lms_submissions
+  FOR DELETE TO anon, authenticated
+  USING (
+    public.fb_is_staff()
+    OR EXISTS (
+      SELECT 1 FROM public.lms_assignments a
+      WHERE a.id = lms_submissions.assignment_id AND a.owner_uid = public.fb_uid()
+    )
+  );
+
+-- 6. Aktifkan Realtime agar tugas, pengumpulan, tombol Mulai / Pause & hasil kuis sinkron cepat
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_publication WHERE pubname = 'supabase_realtime') THEN
@@ -239,6 +382,14 @@ BEGIN
     END;
     BEGIN
       ALTER PUBLICATION supabase_realtime ADD TABLE public.quiz_attempts;
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END;
+    BEGIN
+      ALTER PUBLICATION supabase_realtime ADD TABLE public.lms_assignments;
+    EXCEPTION WHEN duplicate_object THEN NULL;
+    END;
+    BEGIN
+      ALTER PUBLICATION supabase_realtime ADD TABLE public.lms_submissions;
     EXCEPTION WHEN duplicate_object THEN NULL;
     END;
   END IF;

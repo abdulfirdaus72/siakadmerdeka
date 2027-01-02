@@ -85,6 +85,16 @@ import {
   type SupabaseQuizAttemptRow,
   type SupabaseQuizRow,
 } from '../utils/supabaseQuizMapper';
+import {
+  buildSupabaseAssignmentInsert,
+  buildSupabaseAssignmentUpdate,
+  buildSupabaseSubmissionInsert,
+  formatSupabaseAssignmentError,
+  mapSupabaseAssignmentRow,
+  mapSupabaseSubmissionRow,
+  type SupabaseAssignmentRow,
+  type SupabaseSubmissionRow,
+} from '../utils/supabaseAssignmentMapper';
 
 const BOOTSTRAP_ADMIN_EMAIL = 'abdulfirdaus72@guru.sma.belajar.id';
 
@@ -249,6 +259,9 @@ interface AcademicContextValue extends AcademicState {
   supabaseQuizNotice: string | null;
   legacyFirestoreQuizCount: number;
   importLegacyFirestoreQuizzes: () => Promise<number>;
+  supabaseAssignmentNotice: string | null;
+  legacyFirestoreAssignmentCount: number;
+  importLegacyFirestoreAssignments: () => Promise<number>;
   gradeSubmission: (submissionId: string, score: number, feedback: string) => void;
   deleteSubmission: (submissionId: string) => Promise<void>;
   // Siswa LMS actions
@@ -367,6 +380,8 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [schoolProfileDocId, setSchoolProfileDocId] = useState<string | null>(null);
   const [supabaseQuizNotice, setSupabaseQuizNotice] = useState<string | null>(null);
   const [legacyFirestoreQuizCount, setLegacyFirestoreQuizCount] = useState(0);
+  const [supabaseAssignmentNotice, setSupabaseAssignmentNotice] = useState<string | null>(null);
+  const [legacyFirestoreAssignmentCount, setLegacyFirestoreAssignmentCount] = useState(0);
   const [fatalError, setFatalError] = useState<Error | null>(null);
 
   if (fatalError) {
@@ -692,41 +707,7 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         (error) => reportError(error, OperationType.LIST, 'lms_materials')
       );
 
-      const asgUnsub = onSnapshot(
-        query(collection(db, 'lms_assignments'), where('classId', '==', studentClassId), limit(250)),
-        (snapshot) => {
-          const items: LmsAssignment[] = snapshot.docs.map((d) => {
-            const raw = d.data() as Record<string, unknown>;
-            return {
-              id: String(raw.id ?? d.id),
-              subjectId: String(raw.subjectId ?? ''),
-              classId: String(raw.classId ?? ''),
-              teacherId: String(raw.teacherId ?? ''),
-              tpId: String(raw.tpId ?? ''),
-              title: String(raw.title ?? ''),
-              instructions: String(raw.instructions ?? ''),
-              deadline: String(raw.deadline ?? ''),
-              maxScore: Number(raw.maxScore ?? 100),
-              interactiveUrl:
-                typeof raw.interactiveUrl === 'string' && raw.interactiveUrl.trim()
-                  ? String(raw.interactiveUrl).trim()
-                  : undefined,
-              interactiveTitle:
-                typeof raw.interactiveTitle === 'string' && raw.interactiveTitle.trim()
-                  ? String(raw.interactiveTitle).trim()
-                  : undefined,
-              singleAttempt:
-                typeof raw.singleAttempt === 'boolean' ? raw.singleAttempt : undefined,
-              createdAt: String(raw.assignmentCreatedAt ?? new Date().toISOString()),
-            };
-          });
-          setState((prev) => ({ ...prev, assignments: items }));
-          setDataLoaded(true);
-        },
-        (error) => reportError(error, OperationType.LIST, 'lms_assignments')
-      );
-
-      studentLmsUnsubs.push(matUnsub, asgUnsub);
+      studentLmsUnsubs.push(matUnsub);
     };
 
     const mapAcademicUserDoc = (d: Record<string, unknown>, id: string): AcademicUser => ({
@@ -925,51 +906,7 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         (materials) => setState((prev) => ({ ...prev, materials }))
       );
 
-      subscribeList<LmsAssignment>(
-        'lms_assignments',
-        (d, id) => ({
-          id: String(d.id ?? id),
-          subjectId: String(d.subjectId ?? ''),
-          classId: String(d.classId ?? ''),
-          teacherId: String(d.teacherId ?? ''),
-          tpId: String(d.tpId ?? ''),
-          title: String(d.title ?? ''),
-          instructions: String(d.instructions ?? ''),
-          deadline: String(d.deadline ?? ''),
-          maxScore: Number(d.maxScore ?? 100),
-          interactiveUrl:
-            typeof d.interactiveUrl === 'string' && d.interactiveUrl.trim()
-              ? String(d.interactiveUrl).trim()
-              : undefined,
-          interactiveTitle:
-            typeof d.interactiveTitle === 'string' && d.interactiveTitle.trim()
-              ? String(d.interactiveTitle).trim()
-              : undefined,
-          singleAttempt:
-            typeof d.singleAttempt === 'boolean' ? d.singleAttempt : undefined,
-          createdAt: String(d.assignmentCreatedAt ?? new Date().toISOString()),
-        }),
-        (assignments) => setState((prev) => ({ ...prev, assignments }))
-      );
-
     }
-
-    subscribeStudentScopedList<LmsSubmission>(
-      'lms_submissions',
-      (d, id) => ({
-        id: String(d.id ?? id),
-        assignmentId: String(d.assignmentId ?? ''),
-        studentId: String(d.studentId ?? ''),
-        submittedAt: String(d.submittedAt ?? ''),
-        answerText: String(d.answerText ?? ''),
-        attachmentName: d.attachmentName ? String(d.attachmentName) : undefined,
-        attachmentUrl: d.attachmentUrl ? String(d.attachmentUrl) : undefined,
-        status: (d.status as LmsSubmission['status']) ?? 'Terkumpul',
-        score: typeof d.score === 'number' ? d.score : undefined,
-        feedback: d.feedback ? String(d.feedback) : undefined,
-      }),
-      (submissions) => setState((prev) => ({ ...prev, submissions }))
-    );
 
     subscribeStudentScopedList<AttendanceRecord>(
       'attendances',
@@ -1171,16 +1108,19 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return '';
   })();
 
-  // Quizzes & quiz attempts live in Supabase (Option A hybrid migration).
+  // Assignments, submissions, quizzes & quiz attempts live in Supabase.
   // Google/Firebase Auth remains the identity provider via Third-Party Auth JWT.
   useEffect(() => {
     if (!authReady || !authUser || !canAccessSchoolData) {
       setSupabaseQuizNotice(null);
       setLegacyFirestoreQuizCount(0);
+      setSupabaseAssignmentNotice(null);
+      setLegacyFirestoreAssignmentCount(0);
       return;
     }
     if (!isSupabaseConfigured) {
       setSupabaseQuizNotice('Konfigurasi Supabase belum tersedia.');
+      setSupabaseAssignmentNotice('Konfigurasi Supabase belum tersedia.');
       return;
     }
 
@@ -1261,10 +1201,75 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       }
     };
 
+    const loadAssignmentsAndSubmissions = async (checkLegacyCount = false) => {
+      try {
+        let asgQuery = supabase.from('lms_assignments').select('*').limit(250);
+        if (!isStaffRole && activeQuizScopeClassId) {
+          asgQuery = asgQuery.eq('class_id', activeQuizScopeClassId);
+        }
+
+        let subQuery = supabase.from('lms_submissions').select('*').limit(1000);
+        if (!isStaffRole && scopedStudentId) {
+          subQuery = subQuery.eq('student_id', scopedStudentId);
+        }
+
+        const shouldFetchAssignments = isStaffRole || Boolean(activeQuizScopeClassId);
+        const shouldFetchSubmissions = isStaffRole || Boolean(scopedStudentId);
+
+        const [asgRes, subRes] = await Promise.all([
+          shouldFetchAssignments ? asgQuery : Promise.resolve({ data: [], error: null }),
+          shouldFetchSubmissions ? subQuery : Promise.resolve({ data: [], error: null }),
+        ]);
+
+        if (isCancelled) return;
+
+        if (asgRes.error) {
+          setSupabaseAssignmentNotice(formatSupabaseAssignmentError(asgRes.error, 'memuat'));
+          return;
+        }
+        if (subRes.error) {
+          setSupabaseAssignmentNotice(formatSupabaseAssignmentError(subRes.error, 'memuat'));
+          return;
+        }
+
+        const mappedAssignments = ((asgRes.data ?? []) as SupabaseAssignmentRow[]).map(
+          mapSupabaseAssignmentRow
+        );
+        const mappedSubmissions = ((subRes.data ?? []) as SupabaseSubmissionRow[]).map(
+          mapSupabaseSubmissionRow
+        );
+
+        setSupabaseAssignmentNotice(null);
+        setState((prev) => ({
+          ...prev,
+          assignments: mappedAssignments,
+          submissions: mappedSubmissions,
+        }));
+
+        if (isStaffRole && checkLegacyCount) {
+          try {
+            const legacySnap = await getDocs(query(collection(db, 'lms_assignments'), limit(250)));
+            if (!isCancelled) {
+              const existingIds = new Set(mappedAssignments.map((a) => a.id));
+              const unmigrated = legacySnap.docs.filter((d) => !existingIds.has(d.id)).length;
+              setLegacyFirestoreAssignmentCount(unmigrated);
+            }
+          } catch {
+            if (!isCancelled) setLegacyFirestoreAssignmentCount(0);
+          }
+        }
+      } catch (err) {
+        if (!isCancelled) {
+          setSupabaseAssignmentNotice(formatSupabaseAssignmentError(err, 'memuat'));
+        }
+      }
+    };
+
     void loadQuizzesAndAttempts(true);
+    void loadAssignmentsAndSubmissions(true);
 
     const channel = supabase
-      .channel(`siakad-quiz-sync-${roleForQuery}-${activeQuizScopeClassId || 'all'}`)
+      .channel(`siakad-lms-sync-${roleForQuery}-${activeQuizScopeClassId || 'all'}`)
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'lms_quizzes' },
@@ -1279,12 +1284,27 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           void loadQuizzesAndAttempts(false);
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'lms_assignments' },
+        () => {
+          void loadAssignmentsAndSubmissions(false);
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'lms_submissions' },
+        () => {
+          void loadAssignmentsAndSubmissions(false);
+        }
+      )
       .subscribe();
 
-    // Light polling fallback so Mulai/Pause always syncs cleanly on flaky mobile networks
+    // Light polling fallback so Mulai/Pause & assignment submissions always sync cleanly on flaky mobile networks
     const pollTimer = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void loadQuizzesAndAttempts(false);
+        void loadAssignmentsAndSubmissions(false);
       }
     }, 5000);
 
@@ -1494,8 +1514,6 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       ...state.subjects.map((x) => doc(db, 'subjects', x.id)),
       ...state.tps.map((x) => doc(db, 'learning_objectives_tp', x.id)),
       ...state.materials.map((x) => doc(db, 'lms_materials', x.id)),
-      ...state.assignments.map((x) => doc(db, 'lms_assignments', x.id)),
-      ...state.submissions.map((x) => doc(db, 'lms_submissions', x.id)),
       ...state.attendances.map((x) => doc(db, 'attendances', x.id)),
       ...state.notifications.map((x) => doc(db, 'parent_notifications', x.id)),
       ...state.grades.map((x) => doc(db, 'grades', x.id)),
@@ -2320,41 +2338,27 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const addAssignment = (assignment: Omit<LmsAssignment, 'id' | 'createdAt'>) => {
     const ownerUid = requireOwnerUid();
     const id = makeDocId('asg');
-    const cleanInteractiveUrl =
-      assignment.interactiveUrl && isSafeInteractiveUrl(assignment.interactiveUrl)
-        ? clampText(assignment.interactiveUrl.trim(), 500)
-        : '';
-
-    const payload: Record<string, unknown> = {
-      id,
-      subjectId: clampText(assignment.subjectId, 128),
-      classId: clampText(assignment.classId, 128),
-      teacherId: clampText(assignment.teacherId, 128),
-      tpId: clampText(assignment.tpId, 128),
-      title: clampText(assignment.title, 200),
-      instructions: clampText(assignment.instructions, 4000),
-      deadline: clampText(assignment.deadline, 64),
-      maxScore: Math.max(1, Math.min(100, assignment.maxScore)),
-      assignmentCreatedAt: new Date().toISOString(),
-      ownerUid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-
-    if (cleanInteractiveUrl) {
-      payload.interactiveUrl = cleanInteractiveUrl;
-      payload.interactiveTitle = clampText(
-        assignment.interactiveTitle?.trim() || 'Simulasi Interaktif',
-        200
-      );
-      payload.singleAttempt = assignment.singleAttempt ?? true;
-    }
+    const row = buildSupabaseAssignmentInsert(assignment, id, ownerUid);
 
     void (async () => {
       try {
-        await setDoc(doc(db, 'lms_assignments', id), payload);
+        const { data, error } = await supabase
+          .from('lms_assignments')
+          .insert(row)
+          .select('*')
+          .single();
+        if (error) {
+          setSupabaseAssignmentNotice(formatSupabaseAssignmentError(error, 'menyimpan'));
+          return;
+        }
+        const saved = mapSupabaseAssignmentRow((data ?? row) as SupabaseAssignmentRow);
+        setSupabaseAssignmentNotice(null);
+        setState((prev) => ({
+          ...prev,
+          assignments: [...prev.assignments.filter((a) => a.id !== saved.id), saved],
+        }));
       } catch (err) {
-        reportError(err, OperationType.CREATE, `lms_assignments/${id}`);
+        setSupabaseAssignmentNotice(formatSupabaseAssignmentError(err, 'menyimpan'));
       }
     })();
   };
@@ -2400,29 +2404,28 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (rawInteractiveUrl && !isSafeInteractiveUrl(rawInteractiveUrl)) {
       throw new Error('Tautan simulasi harus berupa jalur /assets/... atau URL https:// yang aman.');
     }
-    try {
-      const updatePayload: Record<string, unknown> = {
-        title: cleanTitle,
-        instructions: cleanInstructions,
-        deadline: clampText(patch.deadline, 64),
-        maxScore: Math.max(1, Math.min(100, Math.round(patch.maxScore || 100))),
-        tpId: clampText(patch.tpId, 128),
-        interactiveUrl: rawInteractiveUrl ? clampText(rawInteractiveUrl, 500) : '',
-        interactiveTitle: rawInteractiveUrl
-          ? clampText(patch.interactiveTitle?.trim() || 'Simulasi Interaktif', 200)
-          : '',
-        singleAttempt: rawInteractiveUrl ? (patch.singleAttempt ?? true) : false,
-        updatedAt: serverTimestamp(),
-      };
-      await updateDoc(doc(db, 'lms_assignments', cleanId), updatePayload);
-    } catch (err) {
-      console.error('Firestore Update Assignment Error:', {
-        operationType: OperationType.UPDATE,
-        path: `lms_assignments/${cleanId}`,
-        error: err instanceof Error ? err.message : String(err),
-      });
-      throw new Error(formatLmsItemError(err, 'tugas', 'memperbarui'));
+    const payload = buildSupabaseAssignmentUpdate({
+      ...patch,
+      title: cleanTitle,
+      instructions: cleanInstructions,
+    });
+    const { data, error } = await supabase
+      .from('lms_assignments')
+      .update(payload)
+      .eq('id', cleanId)
+      .select('*')
+      .single();
+    if (error) {
+      const msg = formatSupabaseAssignmentError(error, 'memperbarui');
+      setSupabaseAssignmentNotice(msg);
+      throw new Error(msg);
     }
+    const saved = mapSupabaseAssignmentRow(data as SupabaseAssignmentRow);
+    setSupabaseAssignmentNotice(null);
+    setState((prev) => ({
+      ...prev,
+      assignments: prev.assignments.map((a) => (a.id === saved.id ? saved : a)),
+    }));
   };
 
   const deleteAssignment = async (id: string): Promise<void> => {
@@ -2432,42 +2435,43 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const cleanId = clampText(id, 128);
     if (!cleanId) return;
 
-    const subIdSet = new Set<string>(
-      state.submissions.filter((s) => s.assignmentId === cleanId).map((s) => s.id)
-    );
+    // Delete related submissions explicitly first (even if FK ON DELETE CASCADE exists)
+    const { error: subError } = await supabase
+      .from('lms_submissions')
+      .delete()
+      .eq('assignment_id', cleanId);
+    if (subError) {
+      const msg = formatSupabaseAssignmentError(subError, 'menghapus');
+      setSupabaseAssignmentNotice(msg);
+      throw new Error(msg);
+    }
 
+    const { error } = await supabase.from('lms_assignments').delete().eq('id', cleanId);
+    if (error) {
+      const msg = formatSupabaseAssignmentError(error, 'menghapus');
+      setSupabaseAssignmentNotice(msg);
+      throw new Error(msg);
+    }
+
+    // Best-effort cleanup of any legacy Firestore assignment doc / submissions with matching ID
     try {
-      // Query Firestore directly so submissions not currently cached in local state are also deleted
-      const subSnap = await getDocs(
+      const legacySubSnap = await getDocs(
         query(collection(db, 'lms_submissions'), where('assignmentId', '==', cleanId), limit(500))
       );
-      subSnap.docs.forEach((d) => subIdSet.add(d.id));
-
-      const refs = [
-        ...Array.from(subIdSet).map((subId) => doc(db, 'lms_submissions', subId)),
-        doc(db, 'lms_assignments', cleanId),
-      ];
-      for (let i = 0; i < refs.length; i += 200) {
-        const batch = writeBatch(db);
-        refs.slice(i, i + 200).forEach((ref) => batch.delete(ref));
-        await batch.commit();
-      }
-
-      setState((prev) => ({
-        ...prev,
-        assignments: prev.assignments.filter((a) => a.id !== cleanId),
-        submissions: prev.submissions.filter(
-          (s) => s.assignmentId !== cleanId && !subIdSet.has(s.id)
-        ),
-      }));
-    } catch (err) {
-      console.error('Firestore Delete Assignment Error:', {
-        operationType: OperationType.DELETE,
-        path: `lms_assignments/${cleanId}`,
-        error: err instanceof Error ? err.message : String(err),
-      });
-      throw new Error(formatLmsItemError(err, 'tugas', 'menghapus'));
+      const batch = writeBatch(db);
+      legacySubSnap.docs.forEach((d) => batch.delete(d.ref));
+      batch.delete(doc(db, 'lms_assignments', cleanId));
+      await batch.commit();
+    } catch {
+      // Ignore if legacy Firestore docs do not exist or are unused
     }
+
+    setSupabaseAssignmentNotice(null);
+    setState((prev) => ({
+      ...prev,
+      assignments: prev.assignments.filter((a) => a.id !== cleanId),
+      submissions: prev.submissions.filter((s) => s.assignmentId !== cleanId),
+    }));
   };
 
   const addQuiz = (quiz: Omit<LmsQuiz, 'id' | 'createdAt'>) => {
@@ -2670,13 +2674,18 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     };
 
     const deleteAllSupabaseRows = async (
-      tableName: 'quiz_attempts' | 'lms_quizzes'
+      tableName: 'lms_submissions' | 'lms_assignments' | 'quiz_attempts' | 'lms_quizzes'
     ): Promise<number> => {
       let deleted = 0;
+      const isAssignmentTable = tableName === 'lms_submissions' || tableName === 'lms_assignments';
       for (let round = 0; round < 10; round += 1) {
         const { data, error } = await supabase.from(tableName).select('id').limit(500);
         if (error) {
-          throw new Error(formatSupabaseQuizError(error, 'menghapus'));
+          throw new Error(
+            isAssignmentTable
+              ? formatSupabaseAssignmentError(error, 'mengosongkan')
+              : formatSupabaseQuizError(error, 'menghapus')
+          );
         }
         const ids = ((data ?? []) as Array<{ id?: unknown }>)
           .map((row) => String(row.id ?? '').trim())
@@ -2686,7 +2695,11 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
           const chunk = ids.slice(i, i + 200);
           const { error: delError } = await supabase.from(tableName).delete().in('id', chunk);
           if (delError) {
-            throw new Error(formatSupabaseQuizError(delError, 'menghapus'));
+            throw new Error(
+              isAssignmentTable
+                ? formatSupabaseAssignmentError(delError, 'mengosongkan')
+                : formatSupabaseQuizError(delError, 'menghapus')
+            );
           }
         }
         deleted += ids.length;
@@ -2701,10 +2714,12 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     let deletedQuizzes = 0;
 
     try {
-      deletedSubmissions = await deleteAllFirestoreDocs('lms_submissions');
-      deletedAssignments = await deleteAllFirestoreDocs('lms_assignments');
+      deletedSubmissions = await deleteAllSupabaseRows('lms_submissions');
+      deletedAssignments = await deleteAllSupabaseRows('lms_assignments');
     } catch (err) {
-      throw new Error(formatLmsItemError(err, 'tugas dan pengumpulan', 'mengosongkan'));
+      const msg = err instanceof Error ? err.message : 'Gagal mengosongkan tugas di Supabase.';
+      setSupabaseAssignmentNotice(msg);
+      throw new Error(msg);
     }
 
     try {
@@ -2716,7 +2731,16 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       throw new Error(msg);
     }
 
-    // Best-effort cleanup of any legacy Firestore quiz docs & attempts
+    // Best-effort cleanup of any legacy Firestore assignment/quiz docs & submissions/attempts
+    try {
+      const legacySub = await deleteAllFirestoreDocs('lms_submissions');
+      const legacyAsg = await deleteAllFirestoreDocs('lms_assignments');
+      deletedSubmissions += legacySub;
+      deletedAssignments += legacyAsg;
+      setLegacyFirestoreAssignmentCount(0);
+    } catch {
+      // Non-blocking if legacy Firestore assignment collections are empty/unused
+    }
     try {
       await deleteAllFirestoreDocs('quiz_attempts');
       await deleteAllFirestoreDocs('lms_quizzes');
@@ -2725,6 +2749,7 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       // Non-blocking if legacy Firestore quiz collections are empty/unused
     }
 
+    setSupabaseAssignmentNotice(null);
     setSupabaseQuizNotice(null);
     setState((prev) => ({
       ...prev,
@@ -2837,21 +2862,139 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     return quizRows.length;
   };
 
+  const importLegacyFirestoreAssignments = async (): Promise<number> => {
+    const ownerUid = requireOwnerUid();
+    const legacyAsgSnap = await getDocs(query(collection(db, 'lms_assignments'), limit(250)));
+    if (legacyAsgSnap.empty) {
+      setLegacyFirestoreAssignmentCount(0);
+      return 0;
+    }
+
+    const asgRows = legacyAsgSnap.docs.map((d) => {
+      const raw = d.data() as Record<string, unknown>;
+      return buildSupabaseAssignmentInsert(
+        {
+          subjectId: String(raw.subjectId ?? ''),
+          classId: String(raw.classId ?? ''),
+          teacherId: String(raw.teacherId ?? ''),
+          tpId: String(raw.tpId ?? ''),
+          title: String(raw.title ?? 'Tugas'),
+          instructions: String(raw.instructions ?? 'Kerjakan sesuai arahan guru.'),
+          deadline: String(raw.deadline ?? ''),
+          maxScore: Number(raw.maxScore ?? 100),
+          interactiveUrl:
+            typeof raw.interactiveUrl === 'string' && raw.interactiveUrl.trim()
+              ? raw.interactiveUrl.trim()
+              : undefined,
+          interactiveTitle:
+            typeof raw.interactiveTitle === 'string' && raw.interactiveTitle.trim()
+              ? raw.interactiveTitle.trim()
+              : undefined,
+          singleAttempt:
+            typeof raw.singleAttempt === 'boolean' ? raw.singleAttempt : undefined,
+          createdAt: String(raw.assignmentCreatedAt ?? new Date().toISOString()),
+        },
+        d.id,
+        String(raw.ownerUid ?? ownerUid)
+      );
+    });
+
+    const { error: asgError } = await supabase
+      .from('lms_assignments')
+      .upsert(asgRows, { onConflict: 'id', ignoreDuplicates: true });
+    if (asgError) {
+      const msg = formatSupabaseAssignmentError(asgError, 'menyimpan');
+      setSupabaseAssignmentNotice(msg);
+      throw new Error(msg);
+    }
+
+    try {
+      const legacySubSnap = await getDocs(query(collection(db, 'lms_submissions'), limit(1000)));
+      if (!legacySubSnap.empty) {
+        const subRows = legacySubSnap.docs
+          .map((d) => {
+            const raw = d.data() as Record<string, unknown>;
+            const asgId = String(raw.assignmentId ?? '').trim();
+            if (!asgId || !asgRows.some((a) => a.id === asgId)) return null;
+            return buildSupabaseSubmissionInsert(
+              {
+                id: d.id,
+                assignmentId: asgId,
+                studentId: String(raw.studentId ?? ''),
+                submittedAt: String(raw.submittedAt ?? new Date().toISOString()),
+                answerText: String(raw.answerText ?? ''),
+                attachmentName: raw.attachmentName ? String(raw.attachmentName) : undefined,
+                attachmentUrl: raw.attachmentUrl ? String(raw.attachmentUrl) : undefined,
+                status: (raw.status as LmsSubmission['status']) ?? 'Terkumpul',
+                score: typeof raw.score === 'number' ? raw.score : undefined,
+                feedback: raw.feedback ? String(raw.feedback) : undefined,
+              },
+              String(raw.ownerUid ?? ownerUid)
+            );
+          })
+          .filter((x): x is SupabaseSubmissionRow => x !== null);
+
+        if (subRows.length > 0) {
+          await supabase
+            .from('lms_submissions')
+            .upsert(subRows, { onConflict: 'assignment_id,student_id', ignoreDuplicates: true });
+        }
+      }
+    } catch {
+      // Legacy submissions copy is best-effort
+    }
+
+    const [freshA, freshS] = await Promise.all([
+      supabase.from('lms_assignments').select('*').limit(250),
+      supabase.from('lms_submissions').select('*').limit(1000),
+    ]);
+    if (!freshA.error && !freshS.error) {
+      setState((prev) => ({
+        ...prev,
+        assignments: ((freshA.data ?? []) as SupabaseAssignmentRow[]).map(
+          mapSupabaseAssignmentRow
+        ),
+        submissions: ((freshS.data ?? []) as SupabaseSubmissionRow[]).map(
+          mapSupabaseSubmissionRow
+        ),
+      }));
+    }
+    setSupabaseAssignmentNotice(null);
+    setLegacyFirestoreAssignmentCount(0);
+    return asgRows.length;
+  };
+
   const gradeSubmission = (submissionId: string, score: number, feedback: string) => {
     requireOwnerUid();
+    const cleanId = clampText(submissionId, 128);
     const safeScore = Math.max(0, Math.min(100, Math.round(score)));
     const safeFeedback = clampText(feedback, 1000);
 
     void (async () => {
       try {
-        await updateDoc(doc(db, 'lms_submissions', submissionId), {
-          score: safeScore,
-          feedback: safeFeedback,
-          status: 'Dinilai',
-          updatedAt: serverTimestamp(),
-        });
+        const { data, error } = await supabase
+          .from('lms_submissions')
+          .update({
+            score: safeScore,
+            feedback: safeFeedback,
+            status: 'Dinilai',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', cleanId)
+          .select('*')
+          .single();
+        if (error) {
+          setSupabaseAssignmentNotice(formatSupabaseAssignmentError(error, 'memperbarui'));
+          return;
+        }
+        const saved = mapSupabaseSubmissionRow(data as SupabaseSubmissionRow);
+        setSupabaseAssignmentNotice(null);
+        setState((prev) => ({
+          ...prev,
+          submissions: prev.submissions.map((s) => (s.id === saved.id ? saved : s)),
+        }));
       } catch (err) {
-        reportError(err, OperationType.UPDATE, `lms_submissions/${submissionId}`);
+        setSupabaseAssignmentNotice(formatSupabaseAssignmentError(err, 'memperbarui'));
       }
     })();
   };
@@ -2862,16 +3005,17 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const cleanId = clampText(submissionId, 128);
     if (!cleanId) return;
-    try {
-      await deleteDoc(doc(db, 'lms_submissions', cleanId));
-    } catch (err) {
-      console.error('Firestore Delete Submission Error:', {
-        operationType: OperationType.DELETE,
-        path: `lms_submissions/${cleanId}`,
-        error: err instanceof Error ? err.message : String(err),
-      });
-      throw new Error(formatLmsItemError(err, 'pengumpulan tugas', 'menghapus/mereset'));
+    const { error } = await supabase.from('lms_submissions').delete().eq('id', cleanId);
+    if (error) {
+      const msg = formatSupabaseAssignmentError(error, 'mereset');
+      setSupabaseAssignmentNotice(msg);
+      throw new Error(msg);
     }
+    setSupabaseAssignmentNotice(null);
+    setState((prev) => ({
+      ...prev,
+      submissions: prev.submissions.filter((s) => s.id !== cleanId),
+    }));
   };
 
   const submitAssignment = async (
@@ -2938,120 +3082,57 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     const clampedScore = hasAutoScore
       ? Math.max(0, Math.min(assignment?.maxScore ?? 100, Math.round(options!.autoScore!)))
       : undefined;
-    const status = hasAutoScore ? 'Dinilai' : late ? 'Terlambat' : 'Terkumpul';
+    const status: LmsSubmission['status'] = hasAutoScore
+      ? 'Dinilai'
+      : late
+        ? 'Terlambat'
+        : 'Terkumpul';
 
-    const payload: Record<string, unknown> = {
-      id,
-      assignmentId: cleanAssignmentId,
-      studentId: effectiveStudentId,
-      submittedAt: nowIso,
-      answerText: cleanAnswerText,
-      status,
-      ownerUid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    };
-    if (typeof clampedScore === 'number') payload.score = clampedScore;
-    if (attachmentName && attachmentName.trim()) {
-      payload.attachmentName = clampText(attachmentName, 200);
-    }
-    if (attachmentUrl && attachmentUrl.trim().startsWith('https://')) {
-      payload.attachmentUrl = clampText(attachmentUrl.trim(), 500);
-    }
-
-    try {
-      await setDoc(doc(db, 'lms_submissions', id), payload);
-    } catch (err) {
-      const errCode =
-        err && typeof err === 'object' && 'code' in err
-          ? String((err as { code?: unknown }).code ?? '')
-          : '';
-      console.error('Firestore Submit Assignment Error:', {
-        operationType: OperationType.CREATE,
-        path: `lms_submissions/${id}`,
+    const row = buildSupabaseSubmissionInsert(
+      {
+        id,
         assignmentId: cleanAssignmentId,
         studentId: effectiveStudentId,
-        role: currentAccount?.role ?? (isCloudAdmin ? 'admin' : 'unknown'),
-        isInteractiveAssignment,
-        useSingleAttempt,
-        hasAutoScore,
+        submittedAt: nowIso,
+        answerText: cleanAnswerText,
+        attachmentName: attachmentName?.trim() || undefined,
+        attachmentUrl:
+          attachmentUrl && attachmentUrl.trim().startsWith('https://')
+            ? attachmentUrl.trim()
+            : undefined,
         status,
-        code: errCode,
-        error: err instanceof Error ? err.message : String(err),
-      });
-      if (errCode === 'permission-denied') {
-        let exactReason = '';
+        score: clampedScore,
+      },
+      ownerUid
+    );
 
-        // 1. Check account status & linking for non-admin users
-        if (!isCloudAdmin) {
-          if (accountStatus !== 'active') {
-            exactReason =
-              'Akun Anda belum berstatus aktif. Hubungi Admin untuk mengaktifkan akun.';
-          } else if (effectiveRole === 'siswa' && !activeLinkedUserId) {
-            exactReason =
-              'Akun siswa Anda belum tertaut ke data siswa di sekolah. Hubungi Admin atau guru untuk menautkan akun.';
-          } else if (effectiveRole === 'siswa' && effectiveStudentId !== activeLinkedUserId) {
-            exactReason =
-              'ID siswa tidak cocok dengan akun yang sedang login. Silakan keluar lalu masuk kembali.';
-          }
-        }
+    const { data, error } = await supabase
+      .from('lms_submissions')
+      .insert(row)
+      .select('*')
+      .single();
 
-        // 2. Check whether the assignment still exists in Firestore
-        if (!exactReason) {
-          try {
-            const asgSnap = await getDoc(doc(db, 'lms_assignments', cleanAssignmentId));
-            if (!asgSnap.exists()) {
-              exactReason =
-                'Tugas ini sudah dihapus atau diganti dengan tugas baru oleh guru saat simulasi sedang dibuka. Tutup simulasi, muat ulang halaman, lalu buka tugas terbaru.';
-            } else {
-              const asgData = asgSnap.data() as Record<string, unknown>;
-              const dbInteractiveUrl =
-                typeof asgData.interactiveUrl === 'string' ? asgData.interactiveUrl.trim() : '';
-              const dbMaxScore = Number(asgData.maxScore ?? 100);
-              if (hasAutoScore && !dbInteractiveUrl) {
-                exactReason =
-                  'Tautan simulasi pada tugas ini belum tersimpan di server. Hubungi guru untuk menyimpan ulang tugas tersebut.';
-              } else if (
-                typeof clampedScore === 'number' &&
-                Number.isFinite(dbMaxScore) &&
-                clampedScore > dbMaxScore
-              ) {
-                exactReason = `Nilai simulasi (${clampedScore}) melebihi skor maksimal tugas (${dbMaxScore}). Hubungi guru untuk memeriksa pengaturan skor maksimal.`;
-              }
-            }
-          } catch {
-            // Keep going to next diagnostic check
-          }
-        }
-
-        // 3. Check whether a submission with the same deterministic ID already exists
-        if (!exactReason && useSingleAttempt) {
-          try {
-            const subSnap = await getDoc(doc(db, 'lms_submissions', id));
-            if (subSnap.exists()) {
-              exactReason =
-                'Hasil Anda untuk tugas ini sudah tersimpan di server (batas 1x pengerjaan). Jika ingin mengerjakan ulang, minta guru menekan Reset pada pengumpulan tugas ini.';
-            }
-          } catch {
-            // Could not inspect existing doc (e.g. owned by another UID)
-          }
-        }
-
-        if (exactReason) {
-          throw new Error(exactReason);
-        }
-
-        if (useSingleAttempt) {
-          throw new Error(
-            'Pengumpulan ditolak oleh server (permission-denied). Pastikan tugas belum dihapus guru, akun siswa sudah aktif & tertaut, serta tidak ada hasil sebelumnya yang masih tersimpan di tugas yang sama.'
-          );
-        }
-        throw new Error(
-          'Akses menyimpan tugas ditolak (permission-denied). Pastikan akun siswa sudah aktif, email terverifikasi, dan tertaut ke data siswa di sekolah.'
-        );
-      }
-      throw new Error(formatLmsItemError(err, 'pengumpulan tugas', 'menyimpan'));
+    if (error) {
+      const msg = formatSupabaseAssignmentError(error, 'menyimpan');
+      setSupabaseAssignmentNotice(msg);
+      throw new Error(msg);
     }
+
+    const saved = mapSupabaseSubmissionRow((data ?? row) as SupabaseSubmissionRow);
+    setSupabaseAssignmentNotice(null);
+    setState((prev) => ({
+      ...prev,
+      submissions: [
+        ...prev.submissions.filter(
+          (s) =>
+            !(
+              s.id === saved.id ||
+              (s.assignmentId === saved.assignmentId && s.studentId === saved.studentId)
+            )
+        ),
+        saved,
+      ],
+    }));
   };
 
   const submitQuizAttempt = async (
@@ -3568,6 +3649,9 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         supabaseQuizNotice,
         legacyFirestoreQuizCount,
         importLegacyFirestoreQuizzes,
+        supabaseAssignmentNotice,
+        legacyFirestoreAssignmentCount,
+        importLegacyFirestoreAssignments,
         gradeSubmission,
         deleteSubmission,
         submitAssignment,
