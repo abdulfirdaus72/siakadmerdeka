@@ -1311,13 +1311,26 @@
     .explore-modal-card {
       background: #fff;
       border-radius: 18px;
-      padding: 18px;
+      padding: 0;
       max-width: 460px;
       width: 100%;
       max-height: 85vh;
-      overflow-y: auto;
+      max-height: 85dvh;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
       box-shadow: 0 18px 40px rgba(15, 23, 42, 0.32);
       border: 1px solid var(--border-soft);
+    }
+
+    .explore-sheet-grab {
+      display: none;
+      width: 40px;
+      height: 4px;
+      border-radius: 999px;
+      background: #cbd5e1;
+      margin: 8px auto 0;
+      flex-shrink: 0;
     }
 
     .explore-modal-head {
@@ -1325,9 +1338,60 @@
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      margin-bottom: 12px;
-      padding-bottom: 10px;
+      padding: 12px 16px;
       border-bottom: 1px solid var(--border-soft);
+      background: #fff;
+      flex-shrink: 0;
+    }
+
+    .explore-modal-body {
+      flex: 1 1 auto;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+      overscroll-behavior: contain;
+      padding: 14px 16px 16px;
+    }
+
+    .explore-modal-foot {
+      flex-shrink: 0;
+      padding: 10px 16px max(12px, env(safe-area-inset-bottom));
+      border-top: 1px solid var(--border-soft);
+      background: #fff;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .explore-nav-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .explore-nav-btn {
+      min-height: 40px;
+      border-radius: 10px;
+      border: 1px solid var(--border-soft);
+      background: var(--surface-alt);
+      color: var(--navy);
+      font-size: 12.5px;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      transition: background 0.14s ease, border-color 0.14s ease;
+    }
+
+    .explore-nav-btn:hover:not(:disabled) {
+      background: #e2e8f0;
+      border-color: #cbd5e1;
+    }
+
+    .explore-nav-btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
     }
 
     .explore-modal-progress {
@@ -1355,6 +1419,45 @@
 
     .explore-close-btn:hover {
       background: #e2e8f0;
+    }
+
+    @keyframes sheetUp {
+      from { transform: translateY(28px); opacity: 0.85; }
+      to { transform: translateY(0); opacity: 1; }
+    }
+
+    @media (max-width: 600px) {
+      #explore-modal-bg {
+        padding: 0;
+        align-items: flex-end;
+      }
+
+      #explore-modal-bg .explore-modal-card {
+        max-width: 100%;
+        border-radius: 20px 20px 0 0;
+        border-bottom: 0;
+        border-left: 0;
+        border-right: 0;
+        max-height: 88vh;
+        max-height: 88dvh;
+        animation: sheetUp 0.2s ease-out;
+      }
+
+      #explore-modal-bg .explore-sheet-grab {
+        display: block;
+      }
+
+      #explore-modal-bg .explore-modal-head {
+        padding: 10px 14px;
+      }
+
+      #explore-modal-bg .explore-modal-body {
+        padding: 12px 14px 14px;
+      }
+
+      #explore-modal-bg .explore-modal-foot {
+        padding: 10px 14px max(14px, env(safe-area-inset-bottom));
+      }
     }
 
     .detail-reopen-btn {
@@ -2073,15 +2176,20 @@
     </div>
   </div>
 
-  <!-- EXPLORATION EXPLANATION POP-UP MODAL -->
+  <!-- EXPLORATION EXPLANATION POP-UP MODAL / MOBILE BOTTOM SHEET -->
   <div id="explore-modal-bg" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="explore-modal-heading">
     <div class="explore-modal-card">
+      <div class="explore-sheet-grab" aria-hidden="true"></div>
       <div class="explore-modal-head">
         <span id="explore-modal-progress" class="explore-modal-progress">Eksplorasi Komponen</span>
         <button type="button" class="explore-close-btn" aria-label="Tutup penjelasan" onclick="closeExploreModal()">&times;</button>
       </div>
-      <div id="explore-modal-content"></div>
-      <div style="margin-top:16px;">
+      <div id="explore-modal-content" class="explore-modal-body"></div>
+      <div class="explore-modal-foot">
+        <div class="explore-nav-row">
+          <button id="explore-prev-btn" type="button" class="explore-nav-btn" onclick="stepExploreItem(-1)">&lsaquo; Sebelumnya</button>
+          <button id="explore-next-btn" type="button" class="explore-nav-btn" onclick="stepExploreItem(1)">Berikutnya &rsaquo;</button>
+        </div>
         <button type="button" class="btn btn-primary btn-block" onclick="closeExploreModal()">Mengerti / Tutup</button>
       </div>
     </div>
@@ -2489,19 +2597,61 @@
       if (typeof cb === 'function') cb();
     });
 
-    function openExploreModal(contentHtml, progressText) {
+    const SW_ORDER = ['app', 'util', 'os'];
+    let currentExploreCtx = null;
+    let prevBodyOverflow = '';
+
+    function getExploreItems(group) {
+      if (group === 'hw') return HW_DATA.map(x => x.id);
+      if (group === 'sw') return SW_ORDER;
+      if (group === 'bw') return BW_DATA.map(x => x.id);
+      return [];
+    }
+
+    function openExploreModal(contentHtml, progressText, group, itemId) {
       const bg = document.getElementById('explore-modal-bg');
       const body = document.getElementById('explore-modal-content');
       const prog = document.getElementById('explore-modal-progress');
+      const prevBtn = document.getElementById('explore-prev-btn');
+      const nextBtn = document.getElementById('explore-next-btn');
       if (!bg || !body) return;
+
+      const items = getExploreItems(group);
+      const idx = items.indexOf(itemId);
+      currentExploreCtx = idx >= 0 ? { group, index: idx } : null;
+
       if (prog) prog.textContent = progressText || 'Eksplorasi Komponen';
       body.innerHTML = contentHtml;
+      body.scrollTop = 0;
+
+      if (prevBtn) prevBtn.disabled = !currentExploreCtx || currentExploreCtx.index <= 0;
+      if (nextBtn) nextBtn.disabled = !currentExploreCtx || currentExploreCtx.index >= items.length - 1;
+
+      if (!bg.classList.contains('show')) {
+        prevBodyOverflow = document.body.style.overflow;
+        document.body.style.overflow = 'hidden';
+      }
       bg.classList.add('show');
+    }
+
+    function stepExploreItem(delta) {
+      if (!currentExploreCtx) return;
+      const items = getExploreItems(currentExploreCtx.group);
+      const nextIdx = currentExploreCtx.index + delta;
+      if (nextIdx < 0 || nextIdx >= items.length) return;
+      const nextId = items[nextIdx];
+      if (currentExploreCtx.group === 'hw') selectHW(nextId);
+      else if (currentExploreCtx.group === 'sw') selectSW(nextId);
+      else if (currentExploreCtx.group === 'bw') selectBW(nextId);
     }
 
     function closeExploreModal() {
       const bg = document.getElementById('explore-modal-bg');
-      if (bg) bg.classList.remove('show');
+      if (!bg) return;
+      if (bg.classList.contains('show')) {
+        bg.classList.remove('show');
+        document.body.style.overflow = prevBodyOverflow || '';
+      }
     }
 
     document.getElementById('explore-modal-bg').addEventListener('click', (e) => {
@@ -2511,8 +2661,14 @@
     });
 
     document.addEventListener('keydown', (e) => {
+      const bg = document.getElementById('explore-modal-bg');
+      if (!bg || !bg.classList.contains('show')) return;
       if (e.key === 'Escape') {
         closeExploreModal();
+      } else if (e.key === 'ArrowLeft') {
+        stepExploreItem(-1);
+      } else if (e.key === 'ArrowRight') {
+        stepExploreItem(1);
       }
     });
 
@@ -3049,7 +3205,7 @@
       `;
       renderT1Progress();
       saveState();
-      openExploreModal(detailHtml, `Hardware (${state.exploredHW.length}/${HW_DATA.length})`);
+      openExploreModal(detailHtml, `Hardware (${state.exploredHW.length}/${HW_DATA.length})`, 'hw', id);
     }
 
     function selectSW(key) {
@@ -3090,7 +3246,7 @@
       `;
       renderT1Progress();
       saveState();
-      openExploreModal(detailHtml, `Software (${state.exploredSW.length}/3)`);
+      openExploreModal(detailHtml, `Software (${state.exploredSW.length}/3)`, 'sw', key);
     }
 
     function selectBW(id) {
@@ -3128,7 +3284,7 @@
       `;
       renderT1Progress();
       saveState();
-      openExploreModal(detailHtml, `Brainware (${state.exploredBW.length}/${BW_DATA.length})`);
+      openExploreModal(detailHtml, `Brainware (${state.exploredBW.length}/${BW_DATA.length})`, 'bw', id);
     }
 
     function renderT1Progress() {

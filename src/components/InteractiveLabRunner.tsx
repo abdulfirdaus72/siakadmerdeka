@@ -194,7 +194,7 @@ export const InteractiveLabRunner: React.FC<InteractiveLabRunnerProps> = ({
         title={assignment.interactiveTitle || assignment.title}
         onLoad={() => sendInitToIframe()}
         sandbox="allow-scripts allow-same-origin"
-        className="block w-full border-0 bg-slate-100 h-[78vh] min-h-[600px]"
+        className="block w-full border-0 bg-slate-100 h-[76dvh] min-h-[420px] sm:h-[78vh] sm:min-h-[600px]"
       />
     </div>
   );
