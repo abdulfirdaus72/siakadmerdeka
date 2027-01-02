@@ -153,6 +153,15 @@ export const InteractiveLabRunner: React.FC<InteractiveLabRunnerProps> = ({
     return () => window.removeEventListener('message', handleMessage);
   }, [activeUser.id, allowFullRoster, onSaveResult, sendInitToIframe, users]);
 
+  const iframeSrc = useMemo(() => {
+    const raw = assignment.interactiveUrl ?? '';
+    if (raw.startsWith('/assets/')) {
+      const sep = raw.includes('?') ? '&' : '?';
+      return `${raw}${sep}v=20270102-4`;
+    }
+    return raw;
+  }, [assignment.interactiveUrl]);
+
   return (
     <div className="rounded-2xl border border-blue-200 bg-white overflow-hidden shadow-sm">
       <div className="flex flex-col gap-2 border-b border-slate-200 bg-blue-50/80 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
@@ -190,11 +199,11 @@ export const InteractiveLabRunner: React.FC<InteractiveLabRunnerProps> = ({
 
       <iframe
         ref={iframeRef}
-        src={assignment.interactiveUrl}
+        src={iframeSrc}
         title={assignment.interactiveTitle || assignment.title}
         onLoad={() => sendInitToIframe()}
         sandbox="allow-scripts allow-same-origin"
-        className="block w-full border-0 bg-slate-100 h-[76dvh] min-h-[420px] sm:h-[78vh] sm:min-h-[600px]"
+        className="block w-full border-0 bg-slate-100 h-[calc(100dvh-140px)] min-h-[420px] sm:h-[78vh] sm:min-h-[600px]"
       />
     </div>
   );

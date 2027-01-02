@@ -3,6 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+  <meta http-equiv="Pragma" content="no-cache" />
+  <meta http-equiv="Expires" content="0" />
   <title>Lab Komputer Virtual SK.1 — SMA Negeri 1 Cililin</title>
   <style>
     :root {
@@ -1282,13 +1285,24 @@
       line-height: 1.45;
     }
 
+    @keyframes backdropFade {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
     /* Inline Modal / Banner (Iframe-safe, no window.alert/confirm) */
     .modal-backdrop {
       display: none;
       position: fixed;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
       inset: 0;
-      background: rgba(15, 23, 42, 0.5);
-      z-index: 80;
+      width: 100%;
+      height: 100%;
+      background: rgba(15, 23, 42, 0.54);
+      z-index: 9999;
       padding: 16px;
       align-items: center;
       justify-content: center;
@@ -1296,7 +1310,7 @@
 
     .modal-backdrop.show {
       display: flex;
-      animation: fadeIn 0.16s ease;
+      animation: backdropFade 0.16s ease;
     }
 
     .modal-card {
@@ -1426,7 +1440,7 @@
       to { transform: translateY(0); opacity: 1; }
     }
 
-    @media (max-width: 600px) {
+    @media (max-width: 640px) {
       #explore-modal-bg {
         padding: 0;
         align-items: flex-end;
@@ -1434,6 +1448,7 @@
 
       #explore-modal-bg .explore-modal-card {
         max-width: 100%;
+        width: 100%;
         border-radius: 20px 20px 0 0;
         border-bottom: 0;
         border-left: 0;
@@ -3203,9 +3218,9 @@
           <span class="badge ${h.badge}">Buka lagi</span>
         </button>
       `;
-      renderT1Progress();
-      saveState();
+      try { renderT1Progress(); } catch (e) {}
       openExploreModal(detailHtml, `Hardware (${state.exploredHW.length}/${HW_DATA.length})`, 'hw', id);
+      saveState();
     }
 
     function selectSW(key) {
@@ -3244,9 +3259,9 @@
           <span class="badge badge-ok">Buka lagi</span>
         </button>
       `;
-      renderT1Progress();
-      saveState();
+      try { renderT1Progress(); } catch (e) {}
       openExploreModal(detailHtml, `Software (${state.exploredSW.length}/3)`, 'sw', key);
+      saveState();
     }
 
     function selectBW(id) {
@@ -3282,9 +3297,9 @@
           <span class="badge badge-navy">Buka lagi</span>
         </button>
       `;
-      renderT1Progress();
-      saveState();
+      try { renderT1Progress(); } catch (e) {}
       openExploreModal(detailHtml, `Brainware (${state.exploredBW.length}/${BW_DATA.length})`, 'bw', id);
+      saveState();
     }
 
     function renderT1Progress() {
