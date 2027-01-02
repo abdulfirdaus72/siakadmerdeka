@@ -2646,6 +2646,12 @@
 
     function applySiakadInit(payload) {
       if (!payload || payload.mode !== 'siakad') return;
+      // Jangan timpa status tersimpan atau progres yang sedang berjalan
+      if (siakad.active && (siakad.sent || state.sheetSent || state.screen !== 'screen-welcome')) {
+        if (payload.alreadySubmitted) siakad.alreadySubmitted = true;
+        return;
+      }
+
       siakad.active = true;
       siakad.assignmentId = String(payload.assignmentId || '');
       siakad.assignmentTitle = String(payload.assignmentTitle || '');
@@ -2661,8 +2667,10 @@
       document.getElementById('siakad-identity-note').style.display = 'block';
       document.getElementById('submit-panel-title').textContent = 'Simpan Hasil ke Tugas SIAKAD Merdeka';
       document.getElementById('submit-panel-desc').textContent = 'Nilai otomatis masuk ke Tugas & digabung dengan nilai Kuis Online pada TP yang sama (1x pengerjaan).';
-      document.getElementById('btn-kirim-sheet').textContent = 'Simpan Hasil ke SIAKAD';
-      document.getElementById('status-kirim').textContent = 'Hasil akan tersimpan otomatis saat Anda mencapai halaman hasil.';
+      if (!siakad.sent && !state.sheetSent && !siakad.sending) {
+        document.getElementById('btn-kirim-sheet').textContent = 'Simpan Hasil ke SIAKAD';
+        document.getElementById('status-kirim').textContent = 'Hasil akan tersimpan otomatis saat Anda mencapai halaman hasil.';
+      }
       document.getElementById('btn-restart-sim').style.display = 'none';
 
       // If already submitted, lock immediately so student can only do it 1 time

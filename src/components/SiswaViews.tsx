@@ -14,6 +14,10 @@ import {
 } from 'lucide-react';
 import { useAcademic } from '../context/AcademicContext';
 import { LmsQuiz } from '../types/academic';
+import {
+  getEssayAnswerKey,
+  getSk1KktpStatus,
+} from '../data/sk1FormativeQuiz';
 import { calculateAttendanceStats } from '../utils/academicLogic';
 import {
   buildUploadedSubmissionText,
@@ -82,6 +86,8 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
   // Active Interactive Quiz state
   const [activeQuiz, setActiveQuiz] = useState<LmsQuiz | null>(null);
   const [quizAnswers, setQuizAnswers] = useState<Record<string, number>>({});
+  const [essayAnswers, setEssayAnswers] = useState<Record<string, string>>({});
+  const [expandedQuizResultId, setExpandedQuizResultId] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
   const [violationCount, setViolationCount] = useState(0);
   const [violationLog, setViolationLog] = useState<string[]>([]);
@@ -91,12 +97,17 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
   const lastViolationAtRef = useRef(0);
   const autoSubmittedRef = useRef(false);
   const quizAnswersRef = useRef<Record<string, number>>({});
+  const essayAnswersRef = useRef<Record<string, string>>({});
   const violationCountRef = useRef(0);
   const violationLogRef = useRef<string[]>([]);
 
   useEffect(() => {
     quizAnswersRef.current = quizAnswers;
   }, [quizAnswers]);
+
+  useEffect(() => {
+    essayAnswersRef.current = essayAnswers;
+  }, [essayAnswers]);
 
   useEffect(() => {
     violationCountRef.current = violationCount;
@@ -125,12 +136,18 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
             {
               violationCount: violationCountRef.current,
               violationLog: violationLogRef.current,
-            }
+            },
+            essayAnswersRef.current
           );
           setActiveQuiz(null);
           setViolationAlert(null);
+          setExpandedQuizResultId(attempt.id);
+          const detailText =
+            typeof attempt.essayMaxScore === 'number' && attempt.essayMaxScore > 0
+              ? `PG ${attempt.mcqScore ?? 0}/${attempt.mcqMaxScore ?? 80} · Uraian ${attempt.essayScore ?? 0}/${attempt.essayMaxScore}`
+              : `${attempt.correctCount}/${attempt.totalQuestions} benar`;
           setToast(
-            `Waktu habis! Kuis otomatis dinilai: Skor ${Math.max(0, attempt.score)} (${attempt.correctCount}/${attempt.totalQuestions} benar${
+            `Waktu habis! Kuis otomatis dinilai: Skor ${Math.max(0, attempt.score)} (${detailText}${
               (attempt.penaltyPoints ?? 0) > 0
                 ? `, dikurangi ${attempt.penaltyPoints} poin karena ${attempt.violationCount} pelanggaran`
                 : ''
@@ -218,6 +235,8 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
     setErrorMsg(null);
     setQuizAnswers({});
     quizAnswersRef.current = {};
+    setEssayAnswers({});
+    essayAnswersRef.current = {};
     setViolationCount(0);
     setViolationLog([]);
     violationCountRef.current = 0;
@@ -250,12 +269,18 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
         {
           violationCount: violationCountRef.current,
           violationLog: violationLogRef.current,
-        }
+        },
+        essayAnswersRef.current
       );
       setActiveQuiz(null);
       setViolationAlert(null);
+      setExpandedQuizResultId(attempt.id);
+      const detailText =
+        typeof attempt.essayMaxScore === 'number' && attempt.essayMaxScore > 0
+          ? `PG ${attempt.mcqScore ?? 0}/${attempt.mcqMaxScore ?? 80} · Uraian ${attempt.essayScore ?? 0}/${attempt.essayMaxScore}`
+          : `${attempt.correctCount}/${attempt.totalQuestions} benar`;
       setToast(
-        `Kuis selesai! Skor akhir: ${Math.max(0, attempt.score)} (${attempt.correctCount}/${attempt.totalQuestions} benar${
+        `Kuis selesai! Skor akhir: ${Math.max(0, attempt.score)} (${detailText}${
           (attempt.penaltyPoints ?? 0) > 0
             ? `, skor awal ${attempt.rawScore} dikurangi ${attempt.penaltyPoints} poin dari ${attempt.violationCount} pelanggaran`
             : ''
@@ -416,7 +441,15 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
   if (activeTab === 'lms') {
     // If currently taking an interactive quiz, show the quiz runner view
     if (activeQuiz) {
-      const answeredCount = Object.keys(quizAnswers).length;
+      const answeredCount = activeQuiz.questions.reduce((acc, q) => {
+        if (q.type === 'essay') {
+          const hasAnyPart = (q.essayParts ?? []).some(
+            (p) => (essayAnswers[getEssayAnswerKey(q.id, p.id)] ?? '').trim().length > 0
+          );
+          return acc + (hasAnyPart ? 1 : 0);
+        }
+        return acc + (quizAnswers[q.id] !== undefined ? 1 : 0);
+      }, 0);
       const penaltyRate = liveActiveQuiz?.penaltyPerViolation ?? 10;
       return (
         <div
@@ -477,44 +510,118 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
           )}
 
           <div className={`space-y-4 ${isActiveQuizPaused ? 'pointer-events-none opacity-50' : ''}`}>
-            {activeQuiz.questions.map((q, qIdx) => (
-              <div key={q.id} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
-                <p className="text-sm font-semibold text-slate-900">
-                  {qIdx + 1}. {q.question}
-                </p>
-                <div className="space-y-2">
-                  {q.options.map((opt, optIdx) => {
-                    const selected = quizAnswers[q.id] === optIdx;
-                    return (
-                      <button
-                        key={optIdx}
-                        type="button"
-                        disabled={isActiveQuizPaused}
-                        onClick={() =>
-                          setQuizAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
-                        }
-                        className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-colors ${
-                          selected
-                            ? 'border-blue-700 bg-blue-50 font-semibold text-blue-900'
-                            : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        <span
-                          className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-mono ${
+            {activeQuiz.questions.map((q, qIdx) => {
+              if (q.type === 'essay') {
+                return (
+                  <div
+                    key={q.id}
+                    className="rounded-2xl border border-blue-200 bg-white p-4 sm:p-5 space-y-4"
+                  >
+                    <div className="space-y-2">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="inline-flex items-center rounded-md border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold text-blue-900">
+                          Bagian B · Uraian Singkat (Dinilai Otomatis Sistem)
+                        </span>
+                        <span className="font-mono text-xs font-bold text-blue-800">
+                          Maks. {q.points ?? 20} poin
+                        </span>
+                      </div>
+                      <p className="text-sm font-semibold text-slate-900 whitespace-pre-line">
+                        {qIdx + 1}. {q.question}
+                      </p>
+                    </div>
+
+                    <div className="space-y-3">
+                      {(q.essayParts ?? []).map((part) => {
+                        const fieldKey = getEssayAnswerKey(q.id, part.id);
+                        return (
+                          <div
+                            key={part.id}
+                            className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1.5"
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <label
+                                htmlFor={fieldKey}
+                                className="text-xs font-bold text-slate-900"
+                              >
+                                {part.label}
+                              </label>
+                              <span className="shrink-0 font-mono text-[11px] font-semibold text-slate-600">
+                                Maks. {part.maxPoints}p
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-600">{part.prompt}</p>
+                            <textarea
+                              id={fieldKey}
+                              rows={3}
+                              disabled={isActiveQuizPaused}
+                              maxLength={2000}
+                              value={essayAnswers[fieldKey] ?? ''}
+                              onChange={(e) =>
+                                setEssayAnswers((prev) => ({
+                                  ...prev,
+                                  [fieldKey]: e.target.value,
+                                }))
+                              }
+                              onCopy={(e) => e.stopPropagation()}
+                              onCut={(e) => e.stopPropagation()}
+                              placeholder={part.placeholder ?? 'Tuliskan jawaban Anda di sini...'}
+                              className="mt-1 w-full rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 select-text focus:border-blue-500 focus:outline-none focus:ring-2 focus:ring-blue-100"
+                            />
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              }
+
+              return (
+                <div key={q.id} className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="text-sm font-semibold text-slate-900 whitespace-pre-line">
+                      {qIdx + 1}. {q.question}
+                    </p>
+                    {typeof q.points === 'number' && q.points > 0 && (
+                      <span className="shrink-0 font-mono text-[11px] font-semibold text-slate-500">
+                        {q.points}p
+                      </span>
+                    )}
+                  </div>
+                  <div className="space-y-2">
+                    {q.options.map((opt, optIdx) => {
+                      const selected = quizAnswers[q.id] === optIdx;
+                      return (
+                        <button
+                          key={optIdx}
+                          type="button"
+                          disabled={isActiveQuizPaused}
+                          onClick={() =>
+                            setQuizAnswers((prev) => ({ ...prev, [q.id]: optIdx }))
+                          }
+                          className={`flex min-h-[44px] w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-sm transition-colors ${
                             selected
-                              ? 'border-blue-700 bg-blue-700 text-white'
-                              : 'border-slate-300 text-slate-600'
+                              ? 'border-blue-700 bg-blue-50 font-semibold text-blue-900'
+                              : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
                           }`}
                         >
-                          {String.fromCharCode(65 + optIdx)}
-                        </span>
-                        <span>{opt}</span>
-                      </button>
-                    );
-                  })}
+                          <span
+                            className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-xs font-mono ${
+                              selected
+                                ? 'border-blue-700 bg-blue-700 text-white'
+                                : 'border-slate-300 text-slate-600'
+                            }`}
+                          >
+                            {String.fromCharCode(65 + optIdx)}
+                          </span>
+                          <span>{opt}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
 
           {quizSubmitError && (
@@ -559,6 +666,16 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
 
       return (
         <div className="space-y-4">
+          {toast && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-xs font-medium text-emerald-800">
+              {toast}
+            </div>
+          )}
+          {errorMsg && (
+            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-medium text-red-800">
+              {errorMsg}
+            </div>
+          )}
           <InteractiveLabRunner
             assignment={activeLabAssignment}
             subjectName={labSubject?.name}
@@ -569,22 +686,35 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
             allowFullRoster={isCloudAdmin}
             existingSubmission={labExistingSub}
             onSaveResult={async ({ studentId, result, answerText: formatted }) => {
-              await submitAssignment(
-                activeLabAssignment.id,
-                studentId,
-                formatted,
-                undefined,
-                undefined,
-                {
-                  autoScore: result.totalSkor,
-                  singleAttempt: true,
-                }
-              );
-              setToast(
-                `Hasil simulasi ${activeLabAssignment.interactiveTitle || activeLabAssignment.title} berhasil disimpan (Nilai: ${result.totalSkor}/100) dan otomatis digabung ke Nilai ${labTp?.code ?? 'TP'}.`
-              );
+              setErrorMsg(null);
+              try {
+                await submitAssignment(
+                  activeLabAssignment.id,
+                  studentId,
+                  formatted,
+                  undefined,
+                  undefined,
+                  {
+                    autoScore: result.totalSkor,
+                    singleAttempt: true,
+                  }
+                );
+                setToast(
+                  `Hasil simulasi ${activeLabAssignment.interactiveTitle || activeLabAssignment.title} (${result.nama}) berhasil disimpan (Nilai: ${result.totalSkor}/100) dan otomatis digabung ke Nilai ${labTp?.code ?? 'TP'}.`
+                );
+              } catch (err) {
+                const msg =
+                  err instanceof Error
+                    ? err.message
+                    : 'Gagal menyimpan hasil simulasi ke database.';
+                setErrorMsg(msg);
+                throw new Error(msg);
+              }
             }}
-            onClose={() => setActiveLabAssignmentId(null)}
+            onClose={() => {
+              setErrorMsg(null);
+              setActiveLabAssignmentId(null);
+            }}
           />
         </div>
       );
@@ -976,6 +1106,11 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                         placeholder="Nama berkas lampiran (otomatis terisi setelah upload foto/scan)"
                         className="h-11 w-full rounded-xl border border-slate-200 px-3 text-xs"
                       />
+                      {errorMsg && (
+                        <div className="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-xs font-medium text-red-800">
+                          {errorMsg}
+                        </div>
+                      )}
                       <div className="flex items-center gap-2">
                         <button
                           type="submit"
@@ -1038,77 +1173,206 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
               const isQuizOpen = Boolean(qz.isOpen);
               const penaltyRate = qz.penaltyPerViolation ?? 10;
 
+              const hasEssayQuiz = qz.questions.some((q) => q.type === 'essay');
+              const kktpInfo = attempt ? getSk1KktpStatus(Math.max(0, attempt.score)) : null;
+              const isResultExpanded = attempt && expandedQuizResultId === attempt.id;
+
               return (
                 <div
                   key={qz.id}
-                  className="flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 sm:flex-row sm:items-center sm:justify-between sm:p-5"
+                  className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-3"
                 >
-                  <div>
-                    <p className="text-xs text-slate-500">
-                      {subj?.name}
-                      {qzTp ? ` · ${qzTp.code}` : ''} · {qz.questions.length} soal · Durasi {qz.durationMinutes} menit
-                      {penaltyRate > 0 ? ` · Penalti -${penaltyRate} poin/pelanggaran` : ''}
-                    </p>
-                    <h2 className="mt-1 text-base font-semibold text-slate-900">{qz.title}</h2>
-                    {attempt ? (
-                      <div className="mt-1 space-y-1 text-xs">
-                        <p className="font-medium text-emerald-700">
-                          Selesai dikerjakan · Skor Akhir:{' '}
-                          <span className="font-mono font-bold">{Math.max(0, attempt.score)}</span> (
-                          {attempt.correctCount}/{attempt.totalQuestions} benar)
+                  <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="text-xs text-slate-500">
+                        {subj?.name}
+                        {qzTp ? ` · ${qzTp.code}` : ''} ·{' '}
+                        {hasEssayQuiz
+                          ? `${qz.questions.filter((q) => q.type !== 'essay').length} PG + ${qz.questions.filter((q) => q.type === 'essay').length} Uraian`
+                          : `${qz.questions.length} soal`}{' '}
+                        · Durasi {qz.durationMinutes} menit
+                        {penaltyRate > 0 ? ` · Penalti -${penaltyRate} poin/pelanggaran` : ''}
+                      </p>
+                      <h2 className="mt-1 text-base font-semibold text-slate-900">{qz.title}</h2>
+                      {attempt ? (
+                        <div className="mt-1.5 space-y-1.5 text-xs">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="font-medium text-emerald-700">
+                              Selesai · Skor Akhir:{' '}
+                              <span className="font-mono font-bold text-slate-900">
+                                {Math.max(0, attempt.score)}
+                              </span>{' '}
+                              {typeof attempt.essayMaxScore === 'number' && attempt.essayMaxScore > 0
+                                ? `(PG ${attempt.mcqScore ?? 0}/${attempt.mcqMaxScore ?? 80} · Uraian ${attempt.essayScore ?? 0}/${attempt.essayMaxScore})`
+                                : `(${attempt.correctCount}/${attempt.totalQuestions} benar)`}
+                            </p>
+                            {kktpInfo && (
+                              <span
+                                className={`inline-flex items-center rounded-md border px-2 py-0.5 text-[11px] font-semibold ${kktpInfo.badgeClass}`}
+                              >
+                                {kktpInfo.category} · {kktpInfo.status}
+                              </span>
+                            )}
+                          </div>
+                          {qzTpSummary && qzTpSummary.assignmentAvg !== null && (
+                            <p className="inline-flex flex-wrap items-center gap-1.5 rounded-lg bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-900 border border-blue-200">
+                              <span>Gabungan {qzTpSummary.code}:</span>
+                              <span>Tugas {qzTpSummary.assignmentAvg}</span>
+                              <span>+ Kuis {qzTpSummary.quizAvg}</span>
+                              <span>&rarr; Nilai TP:</span>
+                              <span className="font-mono font-bold">{qzTpSummary.effectiveScore}</span>
+                            </p>
+                          )}
+                          {(attempt.violationCount ?? 0) > 0 && (
+                            <p className="font-medium text-red-700">
+                              {attempt.violationCount} pelanggaran tercatat
+                              {(attempt.penaltyPoints ?? 0) > 0
+                                ? ` (Skor awal ${attempt.rawScore ?? attempt.score + (attempt.penaltyPoints ?? 0)} dikurangi ${attempt.penaltyPoints} poin)`
+                                : ''}
+                            </p>
+                          )}
+                        </div>
+                      ) : !isQuizOpen ? (
+                        <p className="mt-1 text-xs font-medium text-amber-700">
+                          Sedang dijeda / belum dibuka oleh Guru.
                         </p>
-                        {qzTpSummary && qzTpSummary.assignmentAvg !== null && (
-                          <p className="inline-flex flex-wrap items-center gap-1.5 rounded-lg bg-blue-50 px-2 py-1 text-[11px] font-semibold text-blue-900 border border-blue-200">
-                            <span>Gabungan {qzTpSummary.code}:</span>
-                            <span>Tugas {qzTpSummary.assignmentAvg}</span>
-                            <span>+ Kuis {qzTpSummary.quizAvg}</span>
-                            <span>&rarr; Nilai TP:</span>
-                            <span className="font-mono font-bold">{qzTpSummary.effectiveScore}</span>
-                          </p>
-                        )}
-                        {(attempt.violationCount ?? 0) > 0 && (
-                          <p className="font-medium text-red-700">
-                            {attempt.violationCount} pelanggaran tercatat
-                            {(attempt.penaltyPoints ?? 0) > 0
-                              ? ` (Skor awal ${attempt.rawScore ?? attempt.score + (attempt.penaltyPoints ?? 0)} dikurangi ${attempt.penaltyPoints} poin)`
-                              : ''}
-                          </p>
-                        )}
-                      </div>
-                    ) : !isQuizOpen ? (
-                      <p className="mt-1 text-xs font-medium text-amber-700">
-                        Sedang dijeda / belum dibuka oleh Guru.
-                      </p>
-                    ) : (
-                      <p className="mt-1 text-xs font-medium text-blue-700">
-                        Hanya 1x pengerjaan · Jangan berpindah tab saat mengerjakan.
-                      </p>
-                    )}
+                      ) : (
+                        <p className="mt-1 text-xs font-medium text-blue-700">
+                          Hanya 1x pengerjaan · Jangan berpindah tab saat mengerjakan.
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {attempt && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedQuizResultId((prev) =>
+                              prev === attempt.id ? null : attempt.id
+                            )
+                          }
+                          className="inline-flex min-h-[44px] items-center justify-center rounded-xl border border-blue-200 bg-blue-50 px-3.5 py-2 text-xs font-semibold text-blue-800 hover:bg-blue-100 whitespace-nowrap"
+                        >
+                          {isResultExpanded ? 'Tutup Pembahasan' : 'Pembahasan & Rincian'}
+                        </button>
+                      )}
+                      {attempt ? (
+                        <span className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-600 whitespace-nowrap">
+                          <Lock className="h-4 w-4" aria-hidden="true" />
+                          <span>Sudah Dikerjakan</span>
+                        </span>
+                      ) : !isQuizOpen ? (
+                        <button
+                          type="button"
+                          disabled
+                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800 whitespace-nowrap cursor-not-allowed opacity-90"
+                        >
+                          <PauseCircle className="h-4 w-4" aria-hidden="true" />
+                          <span>Menunggu Guru</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => startQuiz(qz)}
+                          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 whitespace-nowrap"
+                        >
+                          <PlayCircle className="h-4 w-4" aria-hidden="true" />
+                          <span>Mulai Kuis</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
 
-                  {attempt ? (
-                    <span className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-600 whitespace-nowrap shrink-0">
-                      <Lock className="h-4 w-4" aria-hidden="true" />
-                      <span>Sudah Dikerjakan</span>
-                    </span>
-                  ) : !isQuizOpen ? (
-                    <button
-                      type="button"
-                      disabled
-                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-xs font-semibold text-amber-800 whitespace-nowrap shrink-0 cursor-not-allowed opacity-90"
-                    >
-                      <PauseCircle className="h-4 w-4" aria-hidden="true" />
-                      <span>Menunggu Guru</span>
-                    </button>
-                  ) : (
-                    <button
-                      type="button"
-                      onClick={() => startQuiz(qz)}
-                      className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2 text-xs font-semibold text-white hover:bg-emerald-700 whitespace-nowrap shrink-0"
-                    >
-                      <PlayCircle className="h-4 w-4" aria-hidden="true" />
-                      <span>Mulai Kuis</span>
-                    </button>
+                  {attempt && isResultExpanded && (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 space-y-3 text-xs">
+                      {kktpInfo && (
+                        <p className="text-slate-700">
+                          <strong>Rekomendasi Tindak Lanjut:</strong> {kktpInfo.recommendation}
+                        </p>
+                      )}
+
+                      <div className="space-y-2">
+                        {qz.questions.map((q, idx) => {
+                          if (q.type === 'essay') {
+                            const essayRes = attempt.essayGrading?.[q.id];
+                            return (
+                              <div
+                                key={q.id}
+                                className="rounded-lg border border-blue-200 bg-white p-3 space-y-2"
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <p className="font-semibold text-slate-900">
+                                    {idx + 1}. Uraian Singkat {q.iktp ? `(${q.iktp})` : ''}
+                                  </p>
+                                  <span className="font-mono font-bold text-blue-800 shrink-0">
+                                    {essayRes ? `${essayRes.totalScore}/${essayRes.maxScore}p` : `—/${q.points ?? 20}p`}
+                                  </span>
+                                </div>
+                                {essayRes ? (
+                                  <div className="space-y-1.5">
+                                    {essayRes.parts.map((part) => (
+                                      <div
+                                        key={part.partId}
+                                        className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-2 space-y-0.5"
+                                      >
+                                        <div className="flex items-center justify-between gap-2">
+                                          <span className="font-semibold text-slate-800">
+                                            {part.label}
+                                          </span>
+                                          <span className="font-mono font-bold text-blue-800 shrink-0">
+                                            {part.score}/{part.maxPoints}
+                                          </span>
+                                        </div>
+                                        <p className="text-[11px] text-slate-600">{part.feedback}</p>
+                                      </div>
+                                    ))}
+                                  </div>
+                                ) : (
+                                  <p className="text-slate-500">Belum ada rincian penilaian uraian.</p>
+                                )}
+                              </div>
+                            );
+                          }
+
+                          const picked = attempt.answers[q.id];
+                          const isCorrect = picked === q.correctIndex;
+                          const correctLetter = String.fromCharCode(65 + q.correctIndex);
+                          const pickedLetter =
+                            picked !== undefined ? String.fromCharCode(65 + picked) : '—';
+                          return (
+                            <div
+                              key={q.id}
+                              className={`rounded-lg border p-2.5 space-y-1 ${
+                                isCorrect
+                                  ? 'border-emerald-200 bg-emerald-50/50'
+                                  : 'border-red-200 bg-red-50/50'
+                              }`}
+                            >
+                              <div className="flex items-start justify-between gap-2">
+                                <p className="font-medium text-slate-900">
+                                  {idx + 1}. {q.question.split('\n')[0]}
+                                </p>
+                                <span
+                                  className={`shrink-0 font-mono text-[11px] font-bold ${
+                                    isCorrect ? 'text-emerald-800' : 'text-red-800'
+                                  }`}
+                                >
+                                  {isCorrect ? `Benar (+${q.points ?? 10}p)` : 'Salah (0p)'}
+                                </span>
+                              </div>
+                              <p className="text-[11px] text-slate-700">
+                                Jawaban Anda: <strong>{pickedLetter}</strong> · Kunci:{' '}
+                                <strong>{correctLetter}</strong>
+                              </p>
+                              {q.explanation && (
+                                <p className="text-[11px] text-slate-600">{q.explanation}</p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
                   )}
                 </div>
               );

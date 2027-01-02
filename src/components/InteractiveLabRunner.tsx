@@ -49,6 +49,8 @@ export const InteractiveLabRunner: React.FC<InteractiveLabRunnerProps> = ({
 }) => {
   const iframeRef = useRef<HTMLIFrameElement | null>(null);
   const savingRef = useRef(false);
+  const savedInSessionRef = useRef(false);
+  const hasLoadedInitRef = useRef(false);
 
   const initPayload = useMemo(
     () =>
@@ -72,19 +74,26 @@ export const InteractiveLabRunner: React.FC<InteractiveLabRunnerProps> = ({
     ]
   );
 
-  const sendInitToIframe = useCallback(() => {
+  const initPayloadRef = useRef(initPayload);
+  initPayloadRef.current = initPayload;
+
+  const sendInitToIframe = useCallback((force = false) => {
+    if (!force && savedInSessionRef.current) return;
     const win = iframeRef.current?.contentWindow;
     if (!win) return;
     try {
-      win.postMessage(initPayload, window.location.origin);
+      win.postMessage(initPayloadRef.current, window.location.origin);
+      hasLoadedInitRef.current = true;
     } catch {
       // Ignore postMessage failure while frame is still mounting
     }
-  }, [initPayload]);
+  }, []);
 
   useEffect(() => {
-    sendInitToIframe();
-  }, [sendInitToIframe]);
+    if (!hasLoadedInitRef.current && !savedInSessionRef.current) {
+      sendInitToIframe();
+    }
+  }, [sendInitToIframe, assignment.id]);
 
   useEffect(() => {
     const handleMessage = (event: MessageEvent) => {
@@ -95,7 +104,7 @@ export const InteractiveLabRunner: React.FC<InteractiveLabRunnerProps> = ({
       if (!data || typeof data !== 'object') return;
 
       if (data.type === LAB_MESSAGE_READY) {
-        sendInitToIframe();
+        sendInitToIframe(true);
         return;
       }
 
@@ -120,6 +129,7 @@ export const InteractiveLabRunner: React.FC<InteractiveLabRunnerProps> = ({
             result: validated,
             answerText,
           });
+          savedInSessionRef.current = true;
           iframeRef.current?.contentWindow?.postMessage(
             { type: LAB_MESSAGE_SAVED, score: validated.totalSkor },
             window.location.origin
@@ -182,7 +192,7 @@ export const InteractiveLabRunner: React.FC<InteractiveLabRunnerProps> = ({
         ref={iframeRef}
         src={assignment.interactiveUrl}
         title={assignment.interactiveTitle || assignment.title}
-        onLoad={sendInitToIframe}
+        onLoad={() => sendInitToIframe()}
         sandbox="allow-scripts allow-same-origin"
         className="block w-full border-0 bg-slate-100 h-[78vh] min-h-[600px]"
       />

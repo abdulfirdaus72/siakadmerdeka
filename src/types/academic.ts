@@ -151,11 +151,40 @@ export interface LmsSubmission {
   feedback?: string;
 }
 
+export interface QuizEssayPart {
+  id: string;
+  label: string;
+  prompt: string;
+  maxPoints: number;
+  placeholder?: string;
+}
+
+export interface EssayPartScore {
+  partId: string;
+  label: string;
+  score: number;
+  maxPoints: number;
+  feedback: string;
+}
+
+export interface EssayAutoGradeResult {
+  totalScore: number;
+  maxScore: number;
+  parts: EssayPartScore[];
+  isComplete: boolean;
+}
+
 export interface QuizQuestion {
   id: string;
   question: string;
   options: string[];
   correctIndex: number;
+  type?: 'mcq' | 'essay';
+  points?: number;
+  iktp?: string;
+  explanation?: string;
+  essayParts?: QuizEssayPart[];
+  rubricKey?: 'sk1_q9';
 }
 
 export interface LmsQuiz {
@@ -177,6 +206,13 @@ export interface QuizAttempt {
   quizId: string;
   studentId: string;
   answers: Record<string, number>;
+  essayAnswers?: Record<string, string>; // key: `${questionId}:${partId}`
+  essayGrading?: Record<string, EssayAutoGradeResult>; // key: questionId
+  mcqScore?: number;
+  mcqMaxScore?: number;
+  mcqTotalQuestions?: number;
+  essayScore?: number;
+  essayMaxScore?: number;
   score: number; // skor akhir setelah pengurangan pelanggaran
   rawScore?: number; // skor awal sebelum pengurangan
   correctCount: number;

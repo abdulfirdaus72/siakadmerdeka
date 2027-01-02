@@ -46,7 +46,10 @@ import {
 } from '../types/academic';
 import { INITIAL_WEIGHTS, ROLES } from '../data/seedData';
 import {
-  calculateQuizResult,
+  calculateMixedQuizResult,
+  isWeightedOrEssayQuiz,
+} from '../data/sk1FormativeQuiz';
+import {
   isAssignmentLate,
   normalizeSchoolProfileInput,
   normalizeStudentBiodata,
@@ -258,7 +261,8 @@ interface AcademicContextValue extends AcademicState {
     quizId: string,
     studentId: string,
     answers: Record<string, number>,
-    violationInfo?: { violationCount: number; violationLog: string[] }
+    violationInfo?: { violationCount: number; violationLog: string[] },
+    essayAnswers?: Record<string, string>
   ) => Promise<QuizAttempt>;
   // Presensi actions (auto-notifies parents for S/I/A)
   saveAttendanceBatch: (
@@ -2739,36 +2743,75 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
   ): Promise<void> => {
     const ownerUid = requireOwnerUid();
-    const assignment = state.assignments.find((a) => a.id === assignmentId);
+    if (!authUser?.emailVerified) {
+      throw new Error('Email akun Google Anda belum terverifikasi. Silakan keluar lalu masuk kembali.');
+    }
+
+    const cleanAssignmentId = clampText(assignmentId, 128);
+    if (!cleanAssignmentId) {
+      throw new Error('Tugas tidak ditemukan. Muat ulang halaman lalu coba lagi.');
+    }
+
+    const effectiveStudentId = clampText(
+      !isCloudAdmin && activeLinkedUserId ? activeLinkedUserId : studentId,
+      128
+    );
+    if (!effectiveStudentId) {
+      throw new Error(
+        'Akun siswa Anda belum tertaut ke data siswa di sekolah. Hubungi Admin atau guru untuk menautkan akun.'
+      );
+    }
+
+    const cleanAnswerText = clampText(answerText, 4000);
+    if (!cleanAnswerText) {
+      throw new Error('Isi jawaban atau hasil tugas tidak boleh kosong.');
+    }
+
+    const assignment = state.assignments.find((a) => a.id === cleanAssignmentId);
     const nowIso = new Date().toISOString();
     const late = assignment ? isAssignmentLate(assignment.deadline, nowIso) : false;
-    const useSingleAttempt =
-      Boolean(options?.singleAttempt) || Boolean(assignment?.interactiveUrl);
+    const isInteractiveAssignment = Boolean(assignment?.interactiveUrl?.trim());
+    const useSingleAttempt = Boolean(options?.singleAttempt) || isInteractiveAssignment;
+
+    if (
+      useSingleAttempt &&
+      state.submissions.some(
+        (s) => s.assignmentId === cleanAssignmentId && s.studentId === effectiveStudentId
+      )
+    ) {
+      throw new Error(
+        'Tugas simulasi ini hanya dapat dikerjakan 1 kali dan hasil sebelumnya sudah tersimpan. Hubungi guru jika perlu reset.'
+      );
+    }
+
     const id = useSingleAttempt
-      ? buildDeterministicSubmissionId(assignmentId, studentId)
+      ? buildDeterministicSubmissionId(cleanAssignmentId, effectiveStudentId)
       : makeDocId('subm');
 
     const hasAutoScore =
-      Boolean(assignment?.interactiveUrl) &&
+      isInteractiveAssignment &&
       typeof options?.autoScore === 'number' &&
       Number.isFinite(options.autoScore);
     const clampedScore = hasAutoScore
       ? Math.max(0, Math.min(assignment?.maxScore ?? 100, Math.round(options!.autoScore!)))
       : undefined;
+    const status = hasAutoScore ? 'Dinilai' : late ? 'Terlambat' : 'Terkumpul';
 
     const payload: Record<string, unknown> = {
       id,
-      assignmentId: clampText(assignmentId, 128),
-      studentId: clampText(studentId, 128),
+      assignmentId: cleanAssignmentId,
+      studentId: effectiveStudentId,
       submittedAt: nowIso,
-      answerText: clampText(answerText, 4000),
-      status: hasAutoScore ? 'Dinilai' : late ? 'Terlambat' : 'Terkumpul',
+      answerText: cleanAnswerText,
+      status,
       ownerUid,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     };
     if (typeof clampedScore === 'number') payload.score = clampedScore;
-    if (attachmentName) payload.attachmentName = clampText(attachmentName, 200);
+    if (attachmentName && attachmentName.trim()) {
+      payload.attachmentName = clampText(attachmentName, 200);
+    }
     if (attachmentUrl && attachmentUrl.trim().startsWith('https://')) {
       payload.attachmentUrl = clampText(attachmentUrl.trim(), 500);
     }
@@ -2776,20 +2819,31 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     try {
       await setDoc(doc(db, 'lms_submissions', id), payload);
     } catch (err) {
+      const errCode =
+        err && typeof err === 'object' && 'code' in err
+          ? String((err as { code?: unknown }).code ?? '')
+          : '';
       console.error('Firestore Submit Assignment Error:', {
         operationType: OperationType.CREATE,
         path: `lms_submissions/${id}`,
+        assignmentId: cleanAssignmentId,
+        studentId: effectiveStudentId,
+        role: currentAccount?.role ?? (isCloudAdmin ? 'admin' : 'unknown'),
+        isInteractiveAssignment,
+        useSingleAttempt,
+        hasAutoScore,
+        status,
+        code: errCode,
         error: err instanceof Error ? err.message : String(err),
       });
-      if (
-        useSingleAttempt &&
-        err &&
-        typeof err === 'object' &&
-        'code' in err &&
-        String((err as { code?: unknown }).code) === 'permission-denied'
-      ) {
+      if (errCode === 'permission-denied') {
+        if (useSingleAttempt) {
+          throw new Error(
+            'Pengumpulan ditolak oleh server. Kemungkinan tugas simulasi ini sudah pernah dikirim (batas 1x) atau akun siswa Anda belum aktif/tertaut ke data sekolah.'
+          );
+        }
         throw new Error(
-          'Tugas simulasi ini hanya dapat dikerjakan 1 kali atau Anda sudah pernah mengumpulkannya.'
+          'Akses menyimpan tugas ditolak (permission-denied). Pastikan akun siswa sudah aktif, email terverifikasi, dan tertaut ke data siswa di sekolah.'
         );
       }
       throw new Error(formatLmsItemError(err, 'pengumpulan tugas', 'menyimpan'));
@@ -2800,7 +2854,8 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     quizId: string,
     studentId: string,
     answers: Record<string, number>,
-    violationInfo?: { violationCount: number; violationLog: string[] }
+    violationInfo?: { violationCount: number; violationLog: string[] },
+    essayAnswers?: Record<string, string>
   ): Promise<QuizAttempt> => {
     const ownerUid = requireOwnerUid();
     const safeQuizId = clampText(quizId, 128);
@@ -2825,13 +2880,36 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         }
       });
 
+    const safeEssayAnswers: Record<string, string> = {};
+    Object.entries(essayAnswers || {})
+      .slice(0, 50)
+      .forEach(([key, val]) => {
+        const cleanKey = clampText(String(key), 128);
+        if (cleanKey && typeof val === 'string') {
+          safeEssayAnswers[cleanKey] = val.trim().slice(0, 2000);
+        }
+      });
+
+    const isMixed = Boolean(quiz && isWeightedOrEssayQuiz(quiz.questions));
     const result = quiz
-      ? calculateQuizResult(quiz.questions, safeAnswers, rawViolations, penaltyRate)
+      ? calculateMixedQuizResult(
+          quiz.questions,
+          safeAnswers,
+          safeEssayAnswers,
+          rawViolations,
+          penaltyRate
+        )
       : {
           score: 0,
           rawScore: 0,
           correctCount: 0,
           totalQuestions: 1,
+          mcqScore: 0,
+          mcqMaxScore: 0,
+          mcqTotalQuestions: 0,
+          essayScore: 0,
+          essayMaxScore: 0,
+          essayGrading: undefined,
           violationCount: rawViolations,
           penaltyPoints: 0,
         };
@@ -2858,6 +2936,14 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       quizId: safeQuizId,
       studentId: effectiveStudentId,
       answers: safeAnswers,
+      essayAnswers:
+        Object.keys(safeEssayAnswers).length > 0 ? safeEssayAnswers : undefined,
+      essayGrading: isMixed ? result.essayGrading : undefined,
+      mcqScore: isMixed ? result.mcqScore : undefined,
+      mcqMaxScore: isMixed ? result.mcqMaxScore : undefined,
+      mcqTotalQuestions: isMixed ? result.mcqTotalQuestions : undefined,
+      essayScore: isMixed ? result.essayScore : undefined,
+      essayMaxScore: isMixed ? result.essayMaxScore : undefined,
       score: safeScore,
       rawScore: safeRawScore,
       correctCount: safeCorrectCount,

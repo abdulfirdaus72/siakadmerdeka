@@ -118,6 +118,14 @@ test('buildDeterministicSubmissionId produces Firestore-safe IDs under 128 chars
   assert.equal(id, 'subm-asg-1767139-abc12-stu-1767139-xyz89');
   assert.match(id, /^[a-zA-Z0-9_-]+$/);
   assert.ok(id.length <= 128);
+
+  const longAsg = 'a'.repeat(70);
+  const mediumStu = 's'.repeat(30);
+  assert.equal(buildDeterministicSubmissionId(longAsg, mediumStu), `subm-${longAsg}-${mediumStu}`);
+
+  const huge = buildDeterministicSubmissionId('a'.repeat(100), 's'.repeat(100));
+  assert.ok(huge.length <= 128);
+  assert.match(huge, /^[a-zA-Z0-9_-]+$/);
 });
 
 test('validateLabResultMessage, formatLabSubmissionText, and parseLabSummaryFromText round-trip cleanly without exposing NISN', () => {

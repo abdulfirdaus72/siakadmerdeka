@@ -256,9 +256,11 @@ export function buildLabInitPayload(params: {
  * Deterministic submission document ID so Firestore enforces 1 attempt per student per assignment.
  */
 export function buildDeterministicSubmissionId(assignmentId: string, studentId: string): string {
-  const safeAsg = assignmentId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 56);
-  const safeStu = studentId.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 56);
-  return `subm-${safeAsg}-${safeStu}`.slice(0, 128);
+  const safeAsg = assignmentId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const safeStu = studentId.replace(/[^a-zA-Z0-9_-]/g, '');
+  const combined = `subm-${safeAsg}-${safeStu}`;
+  if (combined.length <= 128) return combined;
+  return `subm-${safeAsg.slice(0, 60)}-${safeStu.slice(0, 61)}`.slice(0, 128);
 }
 
 function clampScoreInt(value: unknown): number {

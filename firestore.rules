@@ -292,21 +292,26 @@ service cloud.firestore {
         data.assignmentCreatedAt is string && data.assignmentCreatedAt.size() <= 64;
     }
 
+    function isInteractiveStudentSubmission(submissionId, data) {
+      return submissionId == ('subm-' + data.assignmentId + '-' + data.studentId) &&
+        ('interactiveUrl' in get(/databases/$(database)/documents/lms_assignments/$(data.assignmentId)).data) &&
+        get(/databases/$(database)/documents/lms_assignments/$(data.assignmentId)).data.interactiveUrl is string &&
+        get(/databases/$(database)/documents/lms_assignments/$(data.assignmentId)).data.interactiveUrl.size() > 0 &&
+        data.status in ['Terkumpul', 'Terlambat', 'Dinilai'] &&
+        (!('score' in data) || (
+          data.score is number &&
+          data.score >= 0 &&
+          data.score <= get(/databases/$(database)/documents/lms_assignments/$(data.assignmentId)).data.maxScore
+        ));
+    }
+
     function canStudentCreateSubmission(submissionId, data) {
-      let asg = get(/databases/$(database)/documents/lms_assignments/$(data.assignmentId)).data;
-      let isInteractive = ('interactiveUrl' in asg) && asg.interactiveUrl is string && asg.interactiveUrl.size() > 0;
-      let matchesSingleAttemptId = submissionId == ('subm-' + data.assignmentId + '-' + data.studentId);
       return isStudentAccount() &&
         linkedUserId() != '' &&
         data.studentId == linkedUserId() &&
         (
           (data.status in ['Terkumpul', 'Terlambat'] && !('score' in data)) ||
-          (
-            isInteractive &&
-            matchesSingleAttemptId &&
-            data.status in ['Terkumpul', 'Terlambat', 'Dinilai'] &&
-            (!('score' in data) || (data.score is number && data.score >= 0 && data.score <= asg.maxScore))
-          )
+          isInteractiveStudentSubmission(submissionId, data)
         );
     }
 

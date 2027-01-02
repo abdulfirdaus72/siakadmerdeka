@@ -45,12 +45,21 @@ function clampNum(value: unknown, min: number, max: number, fallback: number): n
   return Math.max(min, Math.min(max, num));
 }
 
+const META_ESSAY_ANSWERS = '__essayAnswers';
+const META_ESSAY_GRADING = '__essayGrading';
+const META_MCQ_SCORE = '__mcqScore';
+const META_MCQ_MAX_SCORE = '__mcqMaxScore';
+const META_MCQ_TOTAL = '__mcqTotalQuestions';
+const META_ESSAY_SCORE = '__essayScore';
+const META_ESSAY_MAX_SCORE = '__essayMaxScore';
+
 export function sanitizeQuizAnswers(answers: unknown): Record<string, number> {
   const safe: Record<string, number> = {};
   if (!answers || typeof answers !== 'object' || Array.isArray(answers)) return safe;
   Object.entries(answers as Record<string, unknown>)
-    .slice(0, 100)
+    .slice(0, 120)
     .forEach(([key, val]) => {
+      if (key.startsWith('__')) return;
       const cleanKey = clampStr(key, 128);
       const num = Number(val);
       if (cleanKey && Number.isFinite(num)) {
@@ -58,6 +67,20 @@ export function sanitizeQuizAnswers(answers: unknown): Record<string, number> {
       }
     });
   return safe;
+}
+
+export function sanitizeEssayAnswers(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined;
+  const safe: Record<string, string> = {};
+  Object.entries(raw as Record<string, unknown>)
+    .slice(0, 50)
+    .forEach(([key, val]) => {
+      const cleanKey = clampStr(key, 128);
+      if (cleanKey && typeof val === 'string') {
+        safe[cleanKey] = val.slice(0, 2000);
+      }
+    });
+  return Object.keys(safe).length > 0 ? safe : undefined;
 }
 
 export function sanitizeViolationLog(log: unknown): string[] | undefined {
@@ -143,11 +166,34 @@ export function mapSupabaseAttemptRow(row: SupabaseQuizAttemptRow): QuizAttempt 
   const violationCount = Math.floor(clampNum(row.violation_count ?? 0, 0, 100, 0));
   const penaltyPoints = clampNum(row.penalty_points ?? 0, 0, 100, 0);
 
+  const rawAnswersObj =
+    row.answers && typeof row.answers === 'object' && !Array.isArray(row.answers)
+      ? (row.answers as Record<string, unknown>)
+      : {};
+  const essayAnswers = sanitizeEssayAnswers(rawAnswersObj[META_ESSAY_ANSWERS]);
+  const essayGrading =
+    rawAnswersObj[META_ESSAY_GRADING] &&
+    typeof rawAnswersObj[META_ESSAY_GRADING] === 'object' &&
+    !Array.isArray(rawAnswersObj[META_ESSAY_GRADING])
+      ? (rawAnswersObj[META_ESSAY_GRADING] as QuizAttempt['essayGrading'])
+      : undefined;
+  const optNum = (key: string) => {
+    const n = Number(rawAnswersObj[key]);
+    return rawAnswersObj[key] !== undefined && Number.isFinite(n) ? Math.max(0, n) : undefined;
+  };
+
   return {
     id: clampStr(row.id, 128),
     quizId: clampStr(row.quiz_id, 128),
     studentId: clampStr(row.student_id, 128),
     answers: sanitizeQuizAnswers(row.answers),
+    essayAnswers,
+    essayGrading,
+    mcqScore: optNum(META_MCQ_SCORE),
+    mcqMaxScore: optNum(META_MCQ_MAX_SCORE),
+    mcqTotalQuestions: optNum(META_MCQ_TOTAL),
+    essayScore: optNum(META_ESSAY_SCORE),
+    essayMaxScore: optNum(META_ESSAY_MAX_SCORE),
     score,
     rawScore,
     correctCount,
@@ -173,11 +219,37 @@ export function buildSupabaseAttemptInsert(
   const violationCount = Math.floor(clampNum(attempt.violationCount ?? 0, 0, 100, 0));
   const violationLog = sanitizeViolationLog(attempt.violationLog);
 
+  const packedAnswers: Record<string, unknown> = {
+    ...sanitizeQuizAnswers(attempt.answers),
+  };
+  const safeEssay = sanitizeEssayAnswers(attempt.essayAnswers);
+  if (safeEssay) {
+    packedAnswers[META_ESSAY_ANSWERS] = safeEssay;
+  }
+  if (attempt.essayGrading && Object.keys(attempt.essayGrading).length > 0) {
+    packedAnswers[META_ESSAY_GRADING] = attempt.essayGrading;
+  }
+  if (typeof attempt.mcqScore === 'number' && Number.isFinite(attempt.mcqScore)) {
+    packedAnswers[META_MCQ_SCORE] = Math.max(0, Math.round(attempt.mcqScore));
+  }
+  if (typeof attempt.mcqMaxScore === 'number' && Number.isFinite(attempt.mcqMaxScore)) {
+    packedAnswers[META_MCQ_MAX_SCORE] = Math.max(0, Math.round(attempt.mcqMaxScore));
+  }
+  if (typeof attempt.mcqTotalQuestions === 'number' && Number.isFinite(attempt.mcqTotalQuestions)) {
+    packedAnswers[META_MCQ_TOTAL] = Math.max(0, Math.round(attempt.mcqTotalQuestions));
+  }
+  if (typeof attempt.essayScore === 'number' && Number.isFinite(attempt.essayScore)) {
+    packedAnswers[META_ESSAY_SCORE] = Math.max(0, Math.round(attempt.essayScore));
+  }
+  if (typeof attempt.essayMaxScore === 'number' && Number.isFinite(attempt.essayMaxScore)) {
+    packedAnswers[META_ESSAY_MAX_SCORE] = Math.max(0, Math.round(attempt.essayMaxScore));
+  }
+
   return {
     id: clampStr(attempt.id, 128),
     quiz_id: clampStr(attempt.quizId, 128),
     student_id: clampStr(attempt.studentId, 128),
-    answers: sanitizeQuizAnswers(attempt.answers),
+    answers: packedAnswers,
     score,
     raw_score: rawScore,
     correct_count: correctCount,

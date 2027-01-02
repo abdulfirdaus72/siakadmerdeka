@@ -28,7 +28,13 @@ import {
   LmsAssignment,
   LmsMaterial,
   LmsQuiz,
+  QuizQuestion,
 } from '../types/academic';
+import {
+  getEssayAnswerKey,
+  getSk1KktpStatus,
+  SK1_FORMATIVE_QUIZ_PRESET,
+} from '../data/sk1FormativeQuiz';
 import {
   computeSubjectGrade,
   normalizeTargetClassIds,
@@ -169,6 +175,8 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
   const [confirmResetAllQuizId, setConfirmResetAllQuizId] = useState<string | null>(null);
   const [togglingQuizId, setTogglingQuizId] = useState<string | null>(null);
   const [resettingAttempt, setResettingAttempt] = useState(false);
+  const [loadedPresetQuestions, setLoadedPresetQuestions] = useState<QuizQuestion[] | null>(null);
+  const [expandedAttemptDetailId, setExpandedAttemptDetailId] = useState<string | null>(null);
 
   // Grading modal/inline
   const [gradingId, setGradingId] = useState<string | null>(null);
@@ -791,11 +799,30 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
       setQuizOptB('');
       setQuizOptC('');
       setQuizCorrectIdx(0);
+      setLoadedPresetQuestions(null);
       setFormError(null);
+    };
+
+    const handleLoadSk1Preset = () => {
+      const matchedTp = subjectTps.find((tp) => {
+        const hay = `${tp.code} ${tp.description}`.toUpperCase();
+        return hay.includes('SK.1') || hay.includes('SK1') || hay.includes('SISTEM KOMPUTER');
+      });
+      setQuizTitle(SK1_FORMATIVE_QUIZ_PRESET.title);
+      setQuizDuration(SK1_FORMATIVE_QUIZ_PRESET.durationMinutes);
+      setQuizPenalty(SK1_FORMATIVE_QUIZ_PRESET.penaltyPerViolation);
+      setQuizPublished(true);
+      if (matchedTp) {
+        setQuizTpId(matchedTp.id);
+      }
+      setLoadedPresetQuestions(SK1_FORMATIVE_QUIZ_PRESET.questions);
+      setFormError(null);
+      showToast('Paket soal Formatif TP SK.1 (8 PG + 1 Uraian Auto-Nilai) dimuat. Pilih kelas tujuan lalu terbitkan.');
     };
 
     const startEditQuiz = (qz: LmsQuiz) => {
       const firstQ = qz.questions[0];
+      const hasEssay = qz.questions.some((q) => q.type === 'essay');
       setEditingQuizId(qz.id);
       setQuizTitle(qz.title);
       setQuizDuration(qz.durationMinutes || 15);
@@ -807,6 +834,7 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
       setQuizOptB(firstQ?.options?.[1] ?? '');
       setQuizOptC(firstQ?.options?.[2] ?? '');
       setQuizCorrectIdx(firstQ?.correctIndex ?? 0);
+      setLoadedPresetQuestions(hasEssay || qz.questions.length > 1 ? qz.questions : null);
       setConfirmDeleteQuizId(null);
       setShowNewForm(true);
       setFormError(null);
@@ -814,23 +842,32 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
 
     const handleSubmitQuiz = async (e: React.FormEvent) => {
       e.preventDefault();
-      if (!quizTitle.trim() || !quizQuestionText.trim() || !quizOptA.trim() || !quizOptB.trim()) {
+      if (!quizTitle.trim()) {
+        setFormError('Judul kuis wajib diisi.');
+        return;
+      }
+      if (!loadedPresetQuestions && (!quizQuestionText.trim() || !quizOptA.trim() || !quizOptB.trim())) {
         setFormError('Judul kuis, pertanyaan, dan minimal opsi A/B wajib diisi.');
         return;
       }
       const nextDuration = Math.max(1, Math.min(180, Math.round(quizDuration || 15)));
       const nextPenalty = Math.max(0, Math.min(50, Math.round(Number.isFinite(quizPenalty) ? quizPenalty : 10)));
       const existingQuiz = editingQuizId ? quizzes.find((q) => q.id === editingQuizId) : undefined;
-      const firstQuestion = {
-        id: existingQuiz?.questions[0]?.id ?? `qq-${Date.now()}`,
-        question: quizQuestionText.trim(),
-        options: [quizOptA.trim(), quizOptB.trim(), quizOptC.trim() || 'Semua salah'],
-        correctIndex: quizCorrectIdx,
-      };
-      const nextQuestions =
-        existingQuiz && existingQuiz.questions.length > 1
-          ? [firstQuestion, ...existingQuiz.questions.slice(1)]
-          : [firstQuestion];
+      let nextQuestions: QuizQuestion[];
+      if (loadedPresetQuestions && loadedPresetQuestions.length > 0) {
+        nextQuestions = loadedPresetQuestions;
+      } else {
+        const firstQuestion: QuizQuestion = {
+          id: existingQuiz?.questions[0]?.id ?? `qq-${Date.now()}`,
+          question: quizQuestionText.trim(),
+          options: [quizOptA.trim(), quizOptB.trim(), quizOptC.trim() || 'Semua salah'],
+          correctIndex: quizCorrectIdx,
+        };
+        nextQuestions =
+          existingQuiz && existingQuiz.questions.length > 1
+            ? [firstQuestion, ...existingQuiz.questions.slice(1)]
+            : [firstQuestion];
+      }
 
       setIsSavingQuiz(true);
       setFormError(null);
@@ -1559,23 +1596,35 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
             onSubmit={handleSubmitQuiz}
             className="rounded-2xl border border-slate-200 bg-white p-5 space-y-4"
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-slate-900">
                 {editingQuizId ? 'Edit Kuis Online' : 'Buat Kuis Online (Auto-Grading)'}
               </h2>
-              {editingQuizId && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    resetQuizForm();
-                    setShowNewForm(false);
-                  }}
-                  className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
-                >
-                  <X className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Batal</span>
-                </button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {!editingQuizId && (
+                  <button
+                    type="button"
+                    onClick={handleLoadSk1Preset}
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50 px-3 text-xs font-semibold text-blue-800 hover:bg-blue-100 transition-colors"
+                  >
+                    <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Muat Soal Formatif TP SK.1 (8 PG + 1 Uraian)</span>
+                  </button>
+                )}
+                {editingQuizId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetQuizForm();
+                      setShowNewForm(false);
+                    }}
+                    className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 hover:bg-slate-50"
+                  >
+                    <X className="h-3.5 w-3.5" aria-hidden="true" />
+                    <span>Batal</span>
+                  </button>
+                )}
+              </div>
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
               <div className="sm:col-span-2">
@@ -1649,51 +1698,104 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                 </p>
               </div>
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Pertanyaan Butir 1</label>
-              <input
-                type="text"
-                value={quizQuestionText}
-                onChange={(e) => setQuizQuestionText(e.target.value)}
-                placeholder="Jika f(x) = 2x + 1 dan g(x) = x - 3, tentukan (f o g)(4)..."
-                className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm"
-              />
-            </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              <input
-                type="text"
-                value={quizOptA}
-                onChange={(e) => setQuizOptA(e.target.value)}
-                placeholder="Opsi A"
-                className="h-11 rounded-xl border border-slate-200 px-3 text-sm"
-              />
-              <input
-                type="text"
-                value={quizOptB}
-                onChange={(e) => setQuizOptB(e.target.value)}
-                placeholder="Opsi B"
-                className="h-11 rounded-xl border border-slate-200 px-3 text-sm"
-              />
-              <input
-                type="text"
-                value={quizOptC}
-                onChange={(e) => setQuizOptC(e.target.value)}
-                placeholder="Opsi C"
-                className="h-11 rounded-xl border border-slate-200 px-3 text-sm"
-              />
-            </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-700">Kunci Jawaban Benar</label>
-              <select
-                value={quizCorrectIdx}
-                onChange={(e) => setQuizCorrectIdx(Number(e.target.value))}
-                className="mt-1 h-11 w-full sm:w-48 rounded-xl border border-slate-200 bg-white px-3 text-sm"
-              >
-                <option value={0}>Opsi A</option>
-                <option value={1}>Opsi B</option>
-                <option value={2}>Opsi C</option>
-              </select>
-            </div>
+            {loadedPresetQuestions ? (
+              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2.5">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-bold text-emerald-950">
+                      Paket Soal Siap Terbit ({loadedPresetQuestions.length} butir · Nilai Otomatis 100%)
+                    </p>
+                    <p className="mt-0.5 text-xs text-emerald-900">
+                      {loadedPresetQuestions.filter((q) => q.type !== 'essay').length} Pilihan Ganda (
+                      {loadedPresetQuestions
+                        .filter((q) => q.type !== 'essay')
+                        .reduce((s, q) => s + (q.points ?? 10), 0)}{' '}
+                      poin)
+                      {loadedPresetQuestions.some((q) => q.type === 'essay') && (
+                        <>
+                          {' '}+ {loadedPresetQuestions.filter((q) => q.type === 'essay').length} Uraian Singkat Rubrik Otomatis (
+                          {loadedPresetQuestions
+                            .filter((q) => q.type === 'essay')
+                            .reduce((s, q) => s + (q.points ?? 20), 0)}{' '}
+                          poin: 9a 10 + 9b 5 + 9c 5)
+                        </>
+                      )}
+                      {' · '}KKTP 75
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setLoadedPresetQuestions(null)}
+                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100"
+                  >
+                    <X className="h-3 w-3" aria-hidden="true" />
+                    <span>Lepas Preset</span>
+                  </button>
+                </div>
+                <ul className="max-h-44 overflow-y-auto divide-y divide-emerald-200/70 rounded-lg border border-emerald-200 bg-white px-3 text-[11px] text-slate-700">
+                  {loadedPresetQuestions.map((q, idx) => (
+                    <li key={q.id} className="py-1.5 flex items-start justify-between gap-2">
+                      <span className="line-clamp-1">
+                        <strong className="text-slate-900">{idx + 1}.</strong>{' '}
+                        {q.type === 'essay' ? '[Uraian Auto-Nilai] ' : ''}
+                        {q.question}
+                      </span>
+                      <span className="shrink-0 font-mono font-semibold text-emerald-800">
+                        {q.points ?? 10}p
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Pertanyaan Butir 1</label>
+                  <input
+                    type="text"
+                    value={quizQuestionText}
+                    onChange={(e) => setQuizQuestionText(e.target.value)}
+                    placeholder="Jika f(x) = 2x + 1 dan g(x) = x - 3, tentukan (f o g)(4)..."
+                    className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm"
+                  />
+                </div>
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    type="text"
+                    value={quizOptA}
+                    onChange={(e) => setQuizOptA(e.target.value)}
+                    placeholder="Opsi A"
+                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm"
+                  />
+                  <input
+                    type="text"
+                    value={quizOptB}
+                    onChange={(e) => setQuizOptB(e.target.value)}
+                    placeholder="Opsi B"
+                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm"
+                  />
+                  <input
+                    type="text"
+                    value={quizOptC}
+                    onChange={(e) => setQuizOptC(e.target.value)}
+                    placeholder="Opsi C"
+                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700">Kunci Jawaban Benar</label>
+                  <select
+                    value={quizCorrectIdx}
+                    onChange={(e) => setQuizCorrectIdx(Number(e.target.value))}
+                    className="mt-1 h-11 w-full sm:w-48 rounded-xl border border-slate-200 bg-white px-3 text-sm"
+                  >
+                    <option value={0}>Opsi A</option>
+                    <option value={1}>Opsi B</option>
+                    <option value={2}>Opsi C</option>
+                  </select>
+                </div>
+              </>
+            )}
             {!editingQuizId && (
               <TargetClassesSelector
                 classes={classes}
@@ -2440,7 +2542,11 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                       <div className="min-w-0">
                         <p className="text-xs text-slate-500">
-                          {tp?.code ?? 'TP'} · {qz.questions.length} butir soal · Durasi {qz.durationMinutes} menit ·{' '}
+                          {tp?.code ?? 'TP'} ·{' '}
+                          {qz.questions.some((q) => q.type === 'essay')
+                            ? `${qz.questions.filter((q) => q.type !== 'essay').length} PG + ${qz.questions.filter((q) => q.type === 'essay').length} Uraian Auto-Nilai`
+                            : `${qz.questions.length} butir soal`}{' '}
+                          · Durasi {qz.durationMinutes} menit ·{' '}
                           <span className={qz.isPublished ? 'text-slate-700 font-medium' : 'text-slate-500 font-medium'}>
                             {qz.isPublished ? 'Terbit' : 'Draf'}
                           </span>
@@ -2640,27 +2746,56 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                                           </span>
                                         ) : null}
                                       </p>
-                                      <p className="text-[11px] text-slate-600">
-                                        Skor Akhir:{' '}
-                                        <span className="font-mono font-bold text-slate-900">
-                                          {att.score}
-                                        </span>{' '}
-                                        ({att.correctCount}/{att.totalQuestions} benar)
+                                      <p className="text-[11px] text-slate-600 flex flex-wrap items-center gap-x-1.5 gap-y-1">
+                                        <span>
+                                          Skor Akhir:{' '}
+                                          <span className="font-mono font-bold text-slate-900">
+                                            {att.score}
+                                          </span>
+                                        </span>
+                                        {typeof att.essayMaxScore === 'number' && att.essayMaxScore > 0 ? (
+                                          <span>
+                                            (PG {att.mcqScore ?? 0}/{att.mcqMaxScore ?? 80} · {att.correctCount}/{att.mcqTotalQuestions ?? 8} benar · Uraian {att.essayScore ?? 0}/{att.essayMaxScore})
+                                          </span>
+                                        ) : (
+                                          <span>
+                                            ({att.correctCount}/{att.totalQuestions} benar)
+                                          </span>
+                                        )}
+                                        <span
+                                          className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                            getSk1KktpStatus(att.score).badgeClass
+                                          }`}
+                                        >
+                                          {getSk1KktpStatus(att.score).category} · {getSk1KktpStatus(att.score).status}
+                                        </span>
                                         {violations > 0 && (
-                                          <>
-                                            {' · '}
-                                            <span className="font-medium text-red-700 inline-flex items-center gap-0.5">
-                                              <AlertTriangle className="h-3 w-3" aria-hidden="true" />
-                                              {violations} pelanggaran
-                                              {penalty > 0
-                                                ? ` (-${penalty} poin dari ${att.rawScore ?? att.score + penalty})`
-                                                : ''}
-                                            </span>
-                                          </>
+                                          <span className="font-medium text-red-700 inline-flex items-center gap-0.5">
+                                            <AlertTriangle className="h-3 w-3" aria-hidden="true" />
+                                            {violations} pelanggaran
+                                            {penalty > 0
+                                              ? ` (-${penalty} poin dari ${att.rawScore ?? att.score + penalty})`
+                                              : ''}
+                                          </span>
                                         )}
                                       </p>
                                     </div>
                                     <div className="flex items-center gap-1.5 shrink-0">
+                                      {att.essayGrading && Object.keys(att.essayGrading).length > 0 && (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setExpandedAttemptDetailId((prev) =>
+                                              prev === att.id ? null : att.id
+                                            )
+                                          }
+                                          className="inline-flex min-h-[30px] items-center rounded-lg border border-blue-200 bg-blue-50 px-2.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-100"
+                                        >
+                                          {expandedAttemptDetailId === att.id
+                                            ? 'Tutup Rincian'
+                                            : 'Rincian Uraian'}
+                                        </button>
+                                      )}
                                       {isConfirmingReset ? (
                                         <>
                                           <button
@@ -2712,6 +2847,44 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                                       )}
                                     </div>
                                   </div>
+                                  {expandedAttemptDetailId === att.id && att.essayGrading && (
+                                    <div className="mt-2 space-y-2 rounded-lg border border-blue-200 bg-blue-50/50 p-3 text-[11px]">
+                                      {Object.entries(att.essayGrading).map(([qId, grade]) => (
+                                        <div key={qId} className="space-y-2">
+                                          <p className="font-semibold text-blue-950">
+                                            Penilaian Otomatis Uraian ({grade.totalScore}/{grade.maxScore} poin)
+                                          </p>
+                                          <div className="space-y-1.5">
+                                            {grade.parts.map((part) => {
+                                              const studentAns =
+                                                att.essayAnswers?.[getEssayAnswerKey(qId, part.partId)] ?? '';
+                                              return (
+                                                <div
+                                                  key={part.partId}
+                                                  className="rounded-lg border border-slate-200 bg-white p-2 space-y-1"
+                                                >
+                                                  <div className="flex items-center justify-between gap-2">
+                                                    <span className="font-semibold text-slate-900">
+                                                      {part.label}
+                                                    </span>
+                                                    <span className="font-mono font-bold text-blue-800 shrink-0">
+                                                      {part.score}/{part.maxPoints}
+                                                    </span>
+                                                  </div>
+                                                  <p className="text-slate-700 whitespace-pre-wrap break-words">
+                                                    {studentAns.trim() ? studentAns : <em className="text-slate-400">Tidak dijawab</em>}
+                                                  </p>
+                                                  <p className="text-[10px] text-emerald-800">
+                                                    Catatan sistem: {part.feedback}
+                                                  </p>
+                                                </div>
+                                              );
+                                            })}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+                                  )}
                                   {att.violationLog && att.violationLog.length > 0 && (
                                     <div className="rounded-lg bg-red-50/70 px-2.5 py-1.5 text-[11px] text-red-900">
                                       <p className="font-semibold">Riwayat Pelanggaran:</p>
