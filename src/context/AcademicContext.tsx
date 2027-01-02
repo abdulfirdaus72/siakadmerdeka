@@ -2980,9 +2980,70 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         error: err instanceof Error ? err.message : String(err),
       });
       if (errCode === 'permission-denied') {
+        let exactReason = '';
+
+        // 1. Check account status & linking for non-admin users
+        if (!isCloudAdmin) {
+          if (accountStatus !== 'active') {
+            exactReason =
+              'Akun Anda belum berstatus aktif. Hubungi Admin untuk mengaktifkan akun.';
+          } else if (effectiveRole === 'siswa' && !activeLinkedUserId) {
+            exactReason =
+              'Akun siswa Anda belum tertaut ke data siswa di sekolah. Hubungi Admin atau guru untuk menautkan akun.';
+          } else if (effectiveRole === 'siswa' && effectiveStudentId !== activeLinkedUserId) {
+            exactReason =
+              'ID siswa tidak cocok dengan akun yang sedang login. Silakan keluar lalu masuk kembali.';
+          }
+        }
+
+        // 2. Check whether the assignment still exists in Firestore
+        if (!exactReason) {
+          try {
+            const asgSnap = await getDoc(doc(db, 'lms_assignments', cleanAssignmentId));
+            if (!asgSnap.exists()) {
+              exactReason =
+                'Tugas ini sudah dihapus atau diganti dengan tugas baru oleh guru saat simulasi sedang dibuka. Tutup simulasi, muat ulang halaman, lalu buka tugas terbaru.';
+            } else {
+              const asgData = asgSnap.data() as Record<string, unknown>;
+              const dbInteractiveUrl =
+                typeof asgData.interactiveUrl === 'string' ? asgData.interactiveUrl.trim() : '';
+              const dbMaxScore = Number(asgData.maxScore ?? 100);
+              if (hasAutoScore && !dbInteractiveUrl) {
+                exactReason =
+                  'Tautan simulasi pada tugas ini belum tersimpan di server. Hubungi guru untuk menyimpan ulang tugas tersebut.';
+              } else if (
+                typeof clampedScore === 'number' &&
+                Number.isFinite(dbMaxScore) &&
+                clampedScore > dbMaxScore
+              ) {
+                exactReason = `Nilai simulasi (${clampedScore}) melebihi skor maksimal tugas (${dbMaxScore}). Hubungi guru untuk memeriksa pengaturan skor maksimal.`;
+              }
+            }
+          } catch {
+            // Keep going to next diagnostic check
+          }
+        }
+
+        // 3. Check whether a submission with the same deterministic ID already exists
+        if (!exactReason && useSingleAttempt) {
+          try {
+            const subSnap = await getDoc(doc(db, 'lms_submissions', id));
+            if (subSnap.exists()) {
+              exactReason =
+                'Hasil Anda untuk tugas ini sudah tersimpan di server (batas 1x pengerjaan). Jika ingin mengerjakan ulang, minta guru menekan Reset pada pengumpulan tugas ini.';
+            }
+          } catch {
+            // Could not inspect existing doc (e.g. owned by another UID)
+          }
+        }
+
+        if (exactReason) {
+          throw new Error(exactReason);
+        }
+
         if (useSingleAttempt) {
           throw new Error(
-            'Pengumpulan ditolak oleh server. Kemungkinan tugas simulasi ini sudah pernah dikirim (batas 1x) atau akun siswa Anda belum aktif/tertaut ke data sekolah.'
+            'Pengumpulan ditolak oleh server (permission-denied). Pastikan tugas belum dihapus guru, akun siswa sudah aktif & tertaut, serta tidak ada hasil sebelumnya yang masih tersimpan di tugas yang sama.'
           );
         }
         throw new Error(
