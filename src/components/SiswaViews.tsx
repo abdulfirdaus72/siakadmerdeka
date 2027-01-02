@@ -17,6 +17,7 @@ import { LmsQuiz } from '../types/academic';
 import {
   getEssayAnswerKey,
   getSk1KktpStatus,
+  resolveQuizKktp,
 } from '../data/sk1FormativeQuiz';
 import { calculateAttendanceStats } from '../utils/academicLogic';
 import {
@@ -1174,7 +1175,8 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
               const penaltyRate = qz.penaltyPerViolation ?? 10;
 
               const hasEssayQuiz = qz.questions.some((q) => q.type === 'essay');
-              const kktpInfo = attempt ? getSk1KktpStatus(Math.max(0, attempt.score)) : null;
+              const quizKktp = resolveQuizKktp(studentClass?.gradeLevel, subj?.kktp);
+              const kktpInfo = attempt ? getSk1KktpStatus(Math.max(0, attempt.score), quizKktp) : null;
               const isResultExpanded = attempt && expandedQuizResultId === attempt.id;
 
               return (

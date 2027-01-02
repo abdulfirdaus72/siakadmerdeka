@@ -157,6 +157,7 @@ export interface QuizEssayPart {
   prompt: string;
   maxPoints: number;
   placeholder?: string;
+  rubricKeywords?: string[];
 }
 
 export interface EssayPartScore {

@@ -6,6 +6,8 @@ import {
   calculateMixedQuizResult,
   getEssayAnswerKey,
   getSk1KktpStatus,
+  resolveQuizKktp,
+  scoreCustomEssayParts,
   scoreSk1EssayParts,
 } from '../data/sk1FormativeQuiz';
 import {
@@ -173,13 +175,68 @@ test('Supabase quiz attempt mapper round-trips essay answers and rubric breakdow
   assert.equal(mapped.essayGrading?.[SK1_ESSAY_QUESTION_ID]?.totalScore, 20);
 });
 
-test('KKTP helper matches PDF thresholds (75 Tuntas, 85 Sangat Baik)', () => {
+test('KKTP helper uses 73 threshold for Kelas X and 85 Sangat Baik', () => {
+  assert.equal(SK1_FORMATIVE_QUIZ_PRESET.kktp, 73);
+  assert.equal(resolveQuizKktp(10, 75), 73);
+  assert.equal(resolveQuizKktp(11, 78), 78);
   assert.equal(getSk1KktpStatus(90).category, 'Sangat Baik');
   assert.equal(getSk1KktpStatus(90).isTuntas, true);
-  assert.equal(getSk1KktpStatus(75).category, 'Baik');
-  assert.equal(getSk1KktpStatus(75).isTuntas, true);
-  assert.equal(getSk1KktpStatus(74).category, 'Cukup');
-  assert.equal(getSk1KktpStatus(74).isTuntas, false);
-  assert.equal(getSk1KktpStatus(50).category, 'Perlu Bimbingan');
-  assert.equal(getSk1KktpStatus(50).isTuntas, false);
+  assert.equal(getSk1KktpStatus(73).category, 'Baik');
+  assert.equal(getSk1KktpStatus(73).isTuntas, true);
+  assert.equal(getSk1KktpStatus(72).category, 'Cukup');
+  assert.equal(getSk1KktpStatus(72).isTuntas, false);
+  assert.equal(getSk1KktpStatus(59).category, 'Perlu Bimbingan');
+  assert.equal(getSk1KktpStatus(59).isTuntas, false);
+});
+
+test('SK.1 essay placeholders show highest-score rubric criteria instead of example answers', () => {
+  const essayQ = SK1_FORMATIVE_QUIZ_PRESET.questions.find((q) => q.id === SK1_ESSAY_QUESTION_ID);
+  assert.ok(essayQ?.essayParts && essayQ.essayParts.length === 5);
+  for (const part of essayQ.essayParts) {
+    assert.match(part.placeholder ?? '', /^Kriteria skor tertinggi/i);
+    assert.doesNotMatch(part.placeholder ?? '', /^Contoh:/i);
+  }
+});
+
+test('Custom essay auto-grader scores by rubric keywords or completeness fallback', () => {
+  const withKeywords = scoreCustomEssayParts(
+    [
+      {
+        id: 'p1',
+        label: 'Pengertian',
+        prompt: 'Jelaskan RAM',
+        maxPoints: 10,
+        rubricKeywords: ['memori sementara', 'proses'],
+      },
+    ],
+    { p1: 'RAM adalah memori sementara yang membantu proses multitasking.' }
+  );
+  assert.equal(withKeywords.totalScore, 10);
+
+  const partialKeywords = scoreCustomEssayParts(
+    [
+      {
+        id: 'p1',
+        label: 'Pengertian',
+        prompt: 'Jelaskan RAM',
+        maxPoints: 10,
+        rubricKeywords: ['memori sementara', 'proses'],
+      },
+    ],
+    { p1: 'RAM adalah memori sementara komputer.' }
+  );
+  assert.equal(partialKeywords.totalScore, 5);
+
+  const completeness = scoreCustomEssayParts(
+    [
+      {
+        id: 'p1',
+        label: 'Penjelasan',
+        prompt: 'Jelaskan manfaat cloud storage',
+        maxPoints: 10,
+      },
+    ],
+    { p1: 'Cloud storage memudahkan penyimpanan berkas tugas dan akses dari mana saja.' }
+  );
+  assert.equal(completeness.totalScore, 10);
 });

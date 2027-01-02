@@ -18,15 +18,17 @@ export interface QuizPreset {
 
 export const SK1_ESSAY_QUESTION_ID = 'sk1_q9';
 
+export const DEFAULT_KELAS_X_KKTP = 73;
+
 export const SK1_FORMATIVE_QUIZ_PRESET: QuizPreset = {
   id: 'preset_informatika_x_sk1',
   title: 'Asesmen Formatif — Sistem Komputer (TP SK.1)',
   tpHint: 'SK.1',
   durationMinutes: 25,
   penaltyPerViolation: 10,
-  kktp: 75,
+  kktp: DEFAULT_KELAS_X_KKTP,
   description:
-    'Informatika Fase E (Kelas X) · 8 Pilihan Ganda (80 poin) + 1 Uraian Singkat dinilai otomatis oleh sistem sesuai rubrik resmi (20 poin).',
+    'Informatika Fase E (Kelas X) · 8 Pilihan Ganda (80 poin) + 1 Uraian Singkat dinilai otomatis oleh sistem sesuai rubrik resmi (20 poin) · KKTP 73.',
   questions: [
     {
       id: 'sk1_q1',
@@ -190,21 +192,24 @@ export const SK1_FORMATIVE_QUIZ_PRESET: QuizPreset = {
           label: '9a. (i) Contoh Hardware & Kategorinya',
           prompt: 'Sebutkan minimal 2 contoh hardware beserta kategorinya (input/process/output/storage).',
           maxPoints: 3,
-          placeholder: 'Contoh: 1) Keyboard (input), 2) Proyektor (output)',
+          placeholder:
+            'Kriteria skor tertinggi (3 poin): Sebutkan minimal 2 contoh hardware beserta kedua kategorinya secara tepat.',
         },
         {
           id: 'a_sw',
           label: '9a. (ii) Contoh Software & Kategorinya',
           prompt: 'Sebutkan minimal 2 contoh software beserta kategorinya (sistem operasi/aplikasi/utilitas atau driver).',
           maxPoints: 3,
-          placeholder: 'Contoh: 1) Windows 11 (sistem operasi), 2) Excel (aplikasi)',
+          placeholder:
+            'Kriteria skor tertinggi (3 poin): Sebutkan minimal 2 contoh software beserta kedua kategorinya secara tepat.',
         },
         {
           id: 'a_bw',
           label: '9a. (iii) Peran Brainware & Tugasnya',
           prompt: 'Sebutkan minimal 2 peran brainware beserta tugasnya yang relevan dalam skenario tersebut.',
           maxPoints: 4,
-          placeholder: 'Contoh: 1) Panitia/operator (mengolah rekap), 2) Peserta (mengisi formulir)',
+          placeholder:
+            'Kriteria skor tertinggi (4 poin): Sebutkan minimal 2 peran brainware beserta tugas keduanya secara tepat dan relevan.',
         },
         {
           id: 'b',
@@ -212,7 +217,8 @@ export const SK1_FORMATIVE_QUIZ_PRESET: QuizPreset = {
           prompt:
             'Jelaskan secara singkat bagaimana ketiga komponen tersebut saling bekerja sama sejak data dimasukkan hingga grafik tampil di layar aula!',
           maxPoints: 5,
-          placeholder: 'Jelaskan urutan dari input data, proses dengan OS/aplikasi, penyimpanan, hingga tampil di layar...',
+          placeholder:
+            'Kriteria skor tertinggi (5 poin): Alur runtut (input → proses dengan OS/aplikasi → simpan → tampil/output) dan mencakup ketiga komponen (hardware, software, brainware).',
         },
         {
           id: 'c',
@@ -220,7 +226,8 @@ export const SK1_FORMATIVE_QUIZ_PRESET: QuizPreset = {
           prompt:
             'Jelaskan dampak yang terjadi apabila kabel HDMI proyektor terputus ATAU software pengolah angka belum terpasang (pilih salah satu)!',
           maxPoints: 5,
-          placeholder: 'Sebutkan pilihan kasusmu, dampak utamanya, dan bagian yang tetap berjalan...',
+          placeholder:
+            'Kriteria skor tertinggi (5 poin): Sebutkan pilihan kasus, lalu jelaskan dampak spesifik dan logis dengan menyebut komponen terdampak serta bagian yang tetap berjalan.',
         },
       ],
     },
@@ -881,6 +888,75 @@ export function isWeightedOrEssayQuiz(questions: QuizQuestion[]): boolean {
   return questions.some((q) => q.type === 'essay' || (typeof q.points === 'number' && q.points > 0));
 }
 
+export function scoreCustomEssayParts(
+  essayParts: NonNullable<QuizQuestion['essayParts']>,
+  partAnswers: Record<string, string>
+): EssayAutoGradeResult {
+  const parts: EssayPartScore[] = essayParts.map((part) => {
+    const raw = String(partAnswers[part.id] ?? '');
+    const text = normalizeAnswerText(raw);
+    const maxPts = Math.max(1, Math.round(part.maxPoints || 1));
+
+    if (!text) {
+      return {
+        partId: part.id,
+        label: part.label,
+        score: 0,
+        maxPoints: maxPts,
+        feedback: 'Belum diisi.',
+      };
+    }
+
+    const keywords = (part.rubricKeywords ?? [])
+      .map((kw) => normalizeAnswerText(kw))
+      .filter(Boolean);
+
+    if (keywords.length > 0) {
+      const matched = keywords.filter((kw) =>
+        kw.includes(' ') ? text.includes(kw) : hasAnyTerm(text, [kw])
+      );
+      const score = Math.max(
+        0,
+        Math.min(maxPts, Math.round((matched.length / keywords.length) * maxPts))
+      );
+      const missing = keywords.filter((kw) => !matched.includes(kw));
+      return {
+        partId: part.id,
+        label: part.label,
+        score,
+        maxPoints: maxPts,
+        feedback:
+          matched.length === keywords.length
+            ? `Sangat baik! Seluruh kata kunci (${matched.join(', ')}) terdeteksi.`
+            : matched.length > 0
+              ? `Terdeteksi ${matched.length}/${keywords.length} kata kunci (${matched.join(', ')}). Belum muncul: ${missing.slice(0, 3).join(', ')}.`
+              : `Kata kunci yang diharapkan belum terdeteksi.`,
+      };
+    }
+
+    const words = countWords(text);
+    const score = words >= 8 ? maxPts : words >= 4 ? Math.max(1, Math.round(maxPts * 0.6)) : Math.max(1, Math.round(maxPts * 0.3));
+    return {
+      partId: part.id,
+      label: part.label,
+      score,
+      maxPoints: maxPts,
+      feedback:
+        words >= 8
+          ? 'Jawaban lengkap dan relevan (dinilai otomatis dari kelengkapan; guru dapat meninjau ulang bila perlu).'
+          : 'Jawaban masih singkat; lengkapi penjelasan untuk memperoleh skor maksimal.',
+    };
+  });
+
+  const totalScore = parts.reduce((acc, p) => acc + p.score, 0);
+  const maxScore = parts.reduce((acc, p) => acc + p.maxPoints, 0);
+  const isComplete =
+    essayParts.length > 0 &&
+    essayParts.every((p) => String(partAnswers[p.id] ?? '').trim().length > 0);
+
+  return { totalScore, maxScore, parts, isComplete };
+}
+
 export function calculateMixedQuizResult(
   questions: QuizQuestion[],
   mcqAnswers: Record<string, number>,
@@ -915,7 +991,22 @@ export function calculateMixedQuizResult(
         typeof q.points === 'number' && q.points > 0
           ? q.points
           : (q.essayParts ?? []).reduce((sum, p) => sum + p.maxPoints, 0) || 20;
-      const graded = scoreSk1EssayParts(partAnswers);
+      const graded =
+        q.rubricKey === 'sk1_q9'
+          ? scoreSk1EssayParts(partAnswers)
+          : scoreCustomEssayParts(
+              q.essayParts && q.essayParts.length > 0
+                ? q.essayParts
+                : [
+                    {
+                      id: 'ans',
+                      label: 'Jawaban Uraian',
+                      prompt: q.question,
+                      maxPoints: maxPts,
+                    },
+                  ],
+              partAnswers
+            );
       const normalized =
         graded.maxScore > 0 && graded.maxScore !== maxPts
           ? Math.round((graded.totalScore / graded.maxScore) * maxPts)
@@ -974,25 +1065,37 @@ export interface KktpStatusInfo {
   badgeClass: string;
 }
 
-export function getSk1KktpStatus(score: number): KktpStatusInfo {
+export function resolveQuizKktp(gradeLevel?: number, subjectKktp?: number): number {
+  if (gradeLevel === 10) return DEFAULT_KELAS_X_KKTP;
+  if (typeof subjectKktp === 'number' && Number.isFinite(subjectKktp) && subjectKktp > 0) {
+    return Math.max(50, Math.min(100, Math.round(subjectKktp)));
+  }
+  return 75;
+}
+
+export function getSk1KktpStatus(
+  score: number,
+  kktp: number = DEFAULT_KELAS_X_KKTP
+): KktpStatusInfo {
   const safeScore = Math.max(0, Math.min(100, Number.isFinite(score) ? score : 0));
+  const safeKktp = Math.max(50, Math.min(95, Math.round(Number.isFinite(kktp) ? kktp : DEFAULT_KELAS_X_KKTP)));
   if (safeScore >= 85) {
     return {
       category: 'Sangat Baik',
       status: 'Tuntas',
       isTuntas: true,
       recommendation:
-        'Melanjutkan ke TP SK.2 serta dapat dilibatkan sebagai pengayaan / tutor sebaya saat praktik laboratorium.',
+        'Melanjutkan ke TP berikutnya serta dapat dilibatkan sebagai pengayaan / tutor sebaya saat praktik laboratorium.',
       badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
     };
   }
-  if (safeScore >= 75) {
+  if (safeScore >= safeKktp) {
     return {
       category: 'Baik',
       status: 'Tuntas',
       isTuntas: true,
       recommendation:
-        'Telah mencapai TP SK.1; siap melanjutkan ke materi pertemuan berikutnya (TP SK.2: Interaksi & UI).',
+        `Telah mencapai KKTP (${safeKktp}); siap melanjutkan ke materi pertemuan berikutnya.`,
       badgeClass: 'bg-blue-50 text-blue-800 border-blue-200',
     };
   }
@@ -1002,7 +1105,7 @@ export function getSk1KktpStatus(score: number): KktpStatusInfo {
       status: 'Belum Tuntas',
       isTuntas: false,
       recommendation:
-        'Penguatan terarah pada nomor soal/IKTP yang masih keliru (remedial ringan 10–15 menit).',
+        `Penguatan terarah pada nomor soal/IKTP yang masih keliru untuk mencapai KKTP ${safeKktp} (remedial ringan 10–15 menit).`,
       badgeClass: 'bg-amber-50 text-amber-900 border-amber-200',
     };
   }
@@ -1011,7 +1114,7 @@ export function getSk1KktpStatus(score: number): KktpStatusInfo {
     status: 'Belum Tuntas',
     isTuntas: false,
     recommendation:
-      'Pendampingan ulang menggunakan contoh fisik langsung di lab komputer dan latihan klasifikasi komponen sederhana.',
+      `Pendampingan ulang menggunakan contoh fisik langsung di lab komputer dan latihan klasifikasi komponen sederhana (KKTP ${safeKktp}).`,
     badgeClass: 'bg-red-50 text-red-800 border-red-200',
   };
 }

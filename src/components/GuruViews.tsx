@@ -33,8 +33,14 @@ import {
 import {
   getEssayAnswerKey,
   getSk1KktpStatus,
+  resolveQuizKktp,
   SK1_FORMATIVE_QUIZ_PRESET,
 } from '../data/sk1FormativeQuiz';
+import {
+  createEmptyMcqQuestion,
+  QuizQuestionsEditor,
+  validateQuizQuestions,
+} from './QuizQuestionsEditor';
 import {
   computeSubjectGrade,
   normalizeTargetClassIds,
@@ -165,17 +171,15 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
   const [quizTpId, setQuizTpId] = useState('');
   const [quizPublished, setQuizPublished] = useState(true);
   const [quizPenalty, setQuizPenalty] = useState(10);
-  const [quizQuestionText, setQuizQuestionText] = useState('');
-  const [quizOptA, setQuizOptA] = useState('');
-  const [quizOptB, setQuizOptB] = useState('');
-  const [quizOptC, setQuizOptC] = useState('');
-  const [quizCorrectIdx, setQuizCorrectIdx] = useState(0);
+  const [quizQuestions, setQuizQuestions] = useState<QuizQuestion[]>(() => [
+    createEmptyMcqQuestion(1),
+  ]);
+  const [quizEditorVersion, setQuizEditorVersion] = useState(0);
   const [expandedQuizAttemptsId, setExpandedQuizAttemptsId] = useState<string | null>(null);
   const [confirmResetAttemptId, setConfirmResetAttemptId] = useState<string | null>(null);
   const [confirmResetAllQuizId, setConfirmResetAllQuizId] = useState<string | null>(null);
   const [togglingQuizId, setTogglingQuizId] = useState<string | null>(null);
   const [resettingAttempt, setResettingAttempt] = useState(false);
-  const [loadedPresetQuestions, setLoadedPresetQuestions] = useState<QuizQuestion[] | null>(null);
   const [expandedAttemptDetailId, setExpandedAttemptDetailId] = useState<string | null>(null);
 
   // Grading modal/inline
@@ -262,11 +266,8 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
     setQuizTitle('');
     setQuizDuration(15);
     setQuizPublished(true);
-    setQuizQuestionText('');
-    setQuizOptA('');
-    setQuizOptB('');
-    setQuizOptC('');
-    setQuizCorrectIdx(0);
+    setQuizQuestions([createEmptyMcqQuestion(1)]);
+    setQuizEditorVersion((v) => v + 1);
     setTargetClassIds(selectedClassId ? [selectedClassId] : []);
   }, [selectedSubjectId, selectedClassId]);
 
@@ -794,12 +795,8 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
       setQuizTpId(subjectTps[0]?.id ?? '');
       setQuizPublished(true);
       setQuizPenalty(10);
-      setQuizQuestionText('');
-      setQuizOptA('');
-      setQuizOptB('');
-      setQuizOptC('');
-      setQuizCorrectIdx(0);
-      setLoadedPresetQuestions(null);
+      setQuizQuestions([createEmptyMcqQuestion(1)]);
+      setQuizEditorVersion((v) => v + 1);
       setFormError(null);
     };
 
@@ -815,26 +812,47 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
       if (matchedTp) {
         setQuizTpId(matchedTp.id);
       }
-      setLoadedPresetQuestions(SK1_FORMATIVE_QUIZ_PRESET.questions);
+      // Clone preset questions so editing in the editor never mutates the constant
+      const cloned = SK1_FORMATIVE_QUIZ_PRESET.questions.map((q) => ({
+        ...q,
+        options: [...q.options],
+        essayParts: q.essayParts
+          ? q.essayParts.map((p) => ({
+              ...p,
+              rubricKeywords: p.rubricKeywords ? [...p.rubricKeywords] : undefined,
+            }))
+          : undefined,
+      }));
+      setQuizQuestions(cloned);
+      setQuizEditorVersion((v) => v + 1);
       setFormError(null);
-      showToast('Paket soal Formatif TP SK.1 (8 PG + 1 Uraian Auto-Nilai) dimuat. Pilih kelas tujuan lalu terbitkan.');
+      showToast(
+        'Paket soal Formatif TP SK.1 (8 PG + 1 Uraian Auto-Nilai, KKTP 73) dimuat. Anda dapat menambah, mengedit, atau menghapus soal sebelum menerbitkan.'
+      );
     };
 
     const startEditQuiz = (qz: LmsQuiz) => {
-      const firstQ = qz.questions[0];
-      const hasEssay = qz.questions.some((q) => q.type === 'essay');
       setEditingQuizId(qz.id);
       setQuizTitle(qz.title);
       setQuizDuration(qz.durationMinutes || 15);
       setQuizTpId(qz.tpId || subjectTps[0]?.id || '');
       setQuizPublished(qz.isPublished);
       setQuizPenalty(typeof qz.penaltyPerViolation === 'number' ? qz.penaltyPerViolation : 10);
-      setQuizQuestionText(firstQ?.question ?? '');
-      setQuizOptA(firstQ?.options?.[0] ?? '');
-      setQuizOptB(firstQ?.options?.[1] ?? '');
-      setQuizOptC(firstQ?.options?.[2] ?? '');
-      setQuizCorrectIdx(firstQ?.correctIndex ?? 0);
-      setLoadedPresetQuestions(hasEssay || qz.questions.length > 1 ? qz.questions : null);
+      const cloned: QuizQuestion[] =
+        qz.questions.length > 0
+          ? qz.questions.map((q) => ({
+              ...q,
+              options: Array.isArray(q.options) ? [...q.options] : [],
+              essayParts: q.essayParts
+                ? q.essayParts.map((p) => ({
+                    ...p,
+                    rubricKeywords: p.rubricKeywords ? [...p.rubricKeywords] : undefined,
+                  }))
+                : undefined,
+            }))
+          : [createEmptyMcqQuestion(1)];
+      setQuizQuestions(cloned);
+      setQuizEditorVersion((v) => v + 1);
       setConfirmDeleteQuizId(null);
       setShowNewForm(true);
       setFormError(null);
@@ -846,28 +864,57 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
         setFormError('Judul kuis wajib diisi.');
         return;
       }
-      if (!loadedPresetQuestions && (!quizQuestionText.trim() || !quizOptA.trim() || !quizOptB.trim())) {
-        setFormError('Judul kuis, pertanyaan, dan minimal opsi A/B wajib diisi.');
+      const validationError = validateQuizQuestions(quizQuestions);
+      if (validationError) {
+        setFormError(validationError);
         return;
       }
       const nextDuration = Math.max(1, Math.min(180, Math.round(quizDuration || 15)));
       const nextPenalty = Math.max(0, Math.min(50, Math.round(Number.isFinite(quizPenalty) ? quizPenalty : 10)));
-      const existingQuiz = editingQuizId ? quizzes.find((q) => q.id === editingQuizId) : undefined;
-      let nextQuestions: QuizQuestion[];
-      if (loadedPresetQuestions && loadedPresetQuestions.length > 0) {
-        nextQuestions = loadedPresetQuestions;
-      } else {
-        const firstQuestion: QuizQuestion = {
-          id: existingQuiz?.questions[0]?.id ?? `qq-${Date.now()}`,
-          question: quizQuestionText.trim(),
-          options: [quizOptA.trim(), quizOptB.trim(), quizOptC.trim() || 'Semua salah'],
-          correctIndex: quizCorrectIdx,
+      const nextQuestions: QuizQuestion[] = quizQuestions.map((q) => {
+        if (q.type === 'essay') {
+          const cleanParts = (q.essayParts ?? []).map((p) => ({
+            ...p,
+            label: p.label.trim(),
+            prompt: p.prompt.trim(),
+            maxPoints: Math.max(1, Math.min(100, Math.round(Number(p.maxPoints) || 1))),
+            placeholder: p.placeholder?.trim() || undefined,
+            rubricKeywords: p.rubricKeywords?.map((k) => k.trim()).filter(Boolean),
+          }));
+          const partSum = cleanParts.reduce((s, p) => s + p.maxPoints, 0);
+          return {
+            ...q,
+            question: q.question.trim(),
+            iktp: q.iktp?.trim() || undefined,
+            explanation: q.explanation?.trim() || undefined,
+            options: [],
+            correctIndex: 0,
+            points:
+              typeof q.points === 'number' && q.points > 0 ? Math.round(q.points) : Math.max(1, partSum),
+            essayParts: cleanParts,
+          };
+        }
+        const cleanedOpts = q.options.map((o) => o.trim());
+        // Preserve index alignment while trimming trailing empties
+        const nonEmptyOpts: string[] = [];
+        let mappedCorrect = 0;
+        cleanedOpts.forEach((opt, idx) => {
+          if (opt.length > 0) {
+            if (idx === q.correctIndex) mappedCorrect = nonEmptyOpts.length;
+            nonEmptyOpts.push(opt);
+          }
+        });
+        return {
+          ...q,
+          type: 'mcq',
+          question: q.question.trim(),
+          iktp: q.iktp?.trim() || undefined,
+          explanation: q.explanation?.trim() || undefined,
+          options: nonEmptyOpts,
+          correctIndex: mappedCorrect,
+          points: typeof q.points === 'number' && q.points > 0 ? Math.round(q.points) : 10,
         };
-        nextQuestions =
-          existingQuiz && existingQuiz.questions.length > 1
-            ? [firstQuestion, ...existingQuiz.questions.slice(1)]
-            : [firstQuestion];
-      }
+      });
 
       setIsSavingQuiz(true);
       setFormError(null);
@@ -1698,104 +1745,15 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                 </p>
               </div>
             </div>
-            {loadedPresetQuestions ? (
-              <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2.5">
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div>
-                    <p className="text-xs font-bold text-emerald-950">
-                      Paket Soal Siap Terbit ({loadedPresetQuestions.length} butir · Nilai Otomatis 100%)
-                    </p>
-                    <p className="mt-0.5 text-xs text-emerald-900">
-                      {loadedPresetQuestions.filter((q) => q.type !== 'essay').length} Pilihan Ganda (
-                      {loadedPresetQuestions
-                        .filter((q) => q.type !== 'essay')
-                        .reduce((s, q) => s + (q.points ?? 10), 0)}{' '}
-                      poin)
-                      {loadedPresetQuestions.some((q) => q.type === 'essay') && (
-                        <>
-                          {' '}+ {loadedPresetQuestions.filter((q) => q.type === 'essay').length} Uraian Singkat Rubrik Otomatis (
-                          {loadedPresetQuestions
-                            .filter((q) => q.type === 'essay')
-                            .reduce((s, q) => s + (q.points ?? 20), 0)}{' '}
-                          poin: 9a 10 + 9b 5 + 9c 5)
-                        </>
-                      )}
-                      {' · '}KKTP 75
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setLoadedPresetQuestions(null)}
-                    className="inline-flex min-h-[32px] items-center gap-1 rounded-lg border border-emerald-300 bg-white px-2.5 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100"
-                  >
-                    <X className="h-3 w-3" aria-hidden="true" />
-                    <span>Lepas Preset</span>
-                  </button>
-                </div>
-                <ul className="max-h-44 overflow-y-auto divide-y divide-emerald-200/70 rounded-lg border border-emerald-200 bg-white px-3 text-[11px] text-slate-700">
-                  {loadedPresetQuestions.map((q, idx) => (
-                    <li key={q.id} className="py-1.5 flex items-start justify-between gap-2">
-                      <span className="line-clamp-1">
-                        <strong className="text-slate-900">{idx + 1}.</strong>{' '}
-                        {q.type === 'essay' ? '[Uraian Auto-Nilai] ' : ''}
-                        {q.question}
-                      </span>
-                      <span className="shrink-0 font-mono font-semibold text-emerald-800">
-                        {q.points ?? 10}p
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : (
-              <>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">Pertanyaan Butir 1</label>
-                  <input
-                    type="text"
-                    value={quizQuestionText}
-                    onChange={(e) => setQuizQuestionText(e.target.value)}
-                    placeholder="Jika f(x) = 2x + 1 dan g(x) = x - 3, tentukan (f o g)(4)..."
-                    className="mt-1 h-11 w-full rounded-xl border border-slate-200 px-3 text-sm"
-                  />
-                </div>
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <input
-                    type="text"
-                    value={quizOptA}
-                    onChange={(e) => setQuizOptA(e.target.value)}
-                    placeholder="Opsi A"
-                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm"
-                  />
-                  <input
-                    type="text"
-                    value={quizOptB}
-                    onChange={(e) => setQuizOptB(e.target.value)}
-                    placeholder="Opsi B"
-                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm"
-                  />
-                  <input
-                    type="text"
-                    value={quizOptC}
-                    onChange={(e) => setQuizOptC(e.target.value)}
-                    placeholder="Opsi C"
-                    className="h-11 rounded-xl border border-slate-200 px-3 text-sm"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-medium text-slate-700">Kunci Jawaban Benar</label>
-                  <select
-                    value={quizCorrectIdx}
-                    onChange={(e) => setQuizCorrectIdx(Number(e.target.value))}
-                    className="mt-1 h-11 w-full sm:w-48 rounded-xl border border-slate-200 bg-white px-3 text-sm"
-                  >
-                    <option value={0}>Opsi A</option>
-                    <option value={1}>Opsi B</option>
-                    <option value={2}>Opsi C</option>
-                  </select>
-                </div>
-              </>
-            )}
+            <QuizQuestionsEditor
+              key={`q-editor-${editingQuizId ?? 'new'}-${quizEditorVersion}`}
+              questions={quizQuestions}
+              onChange={setQuizQuestions}
+              kktp={resolveQuizKktp(
+                classes.find((c) => c.id === (editingQuizId ? selectedClassId : targetClassIds[0] ?? selectedClassId))?.gradeLevel,
+                currentSubject?.kktp
+              )}
+            />
             {!editingQuizId && (
               <TargetClassesSelector
                 classes={classes}
@@ -2762,13 +2720,18 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                                             ({att.correctCount}/{att.totalQuestions} benar)
                                           </span>
                                         )}
-                                        <span
-                                          className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${
-                                            getSk1KktpStatus(att.score).badgeClass
-                                          }`}
-                                        >
-                                          {getSk1KktpStatus(att.score).category} · {getSk1KktpStatus(att.score).status}
-                                        </span>
+                                        {(() => {
+                                          const quizCls = classes.find((c) => c.id === qz.classId);
+                                          const quizKktp = resolveQuizKktp(quizCls?.gradeLevel, currentSubject?.kktp);
+                                          const statusInfo = getSk1KktpStatus(att.score, quizKktp);
+                                          return (
+                                            <span
+                                              className={`inline-flex items-center rounded-md border px-1.5 py-0.5 text-[10px] font-semibold ${statusInfo.badgeClass}`}
+                                            >
+                                              {statusInfo.category} · {statusInfo.status}
+                                            </span>
+                                          );
+                                        })()}
                                         {violations > 0 && (
                                           <span className="font-medium text-red-700 inline-flex items-center gap-0.5">
                                             <AlertTriangle className="h-3 w-3" aria-hidden="true" />
