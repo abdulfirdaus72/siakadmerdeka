@@ -157,7 +157,7 @@ export const InteractiveLabRunner: React.FC<InteractiveLabRunnerProps> = ({
     const raw = assignment.interactiveUrl ?? '';
     if (raw.startsWith('/assets/')) {
       const sep = raw.includes('?') ? '&' : '?';
-      return `${raw}${sep}v=20270102-4`;
+      return `${raw}${sep}v=20270102-5`;
     }
     return raw;
   }, [assignment.interactiveUrl]);

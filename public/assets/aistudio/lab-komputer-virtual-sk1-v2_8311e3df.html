@@ -2948,8 +2948,15 @@
       document.getElementById('submit-panel-title').textContent = 'Simpan Hasil ke Tugas SIAKAD Merdeka';
       document.getElementById('submit-panel-desc').textContent = 'Nilai otomatis masuk ke Tugas & digabung dengan nilai Kuis Online pada TP yang sama (1x pengerjaan).';
       if (!siakad.sent && !state.sheetSent && !siakad.sending) {
-        document.getElementById('btn-kirim-sheet').textContent = 'Simpan Hasil ke SIAKAD';
-        document.getElementById('status-kirim').textContent = 'Hasil akan tersimpan otomatis saat Anda mencapai halaman hasil.';
+        const submitBtn = document.getElementById('btn-kirim-sheet');
+        const statusEl = document.getElementById('status-kirim');
+        submitBtn.disabled = false;
+        submitBtn.textContent = 'Simpan Hasil ke SIAKAD';
+        submitBtn.className = 'btn btn-primary btn-block';
+        statusEl.textContent = state.screen === 'screen-result'
+          ? 'Klik tombol "Simpan Hasil ke SIAKAD" di atas jika penyimpanan belum berjalan otomatis.'
+          : 'Hasil akan tersimpan otomatis saat Anda mencapai halaman hasil.';
+        statusEl.style.color = '#475569';
       }
       document.getElementById('btn-restart-sim').style.display = 'none';
 
@@ -2962,6 +2969,15 @@
         document.getElementById('siakad-locked-score').textContent =
           typeof payload.existingScore === 'number' ? `Nilai: ${payload.existingScore}/100` : '';
         return;
+      }
+
+      // If student resumed or arrived at screen-result before init completed, trigger save immediately
+      if (state.screen === 'screen-result' && !siakad.sent && !state.sheetSent && !siakad.sending) {
+        setTimeout(() => {
+          if (siakad.active && !siakad.sent && !state.sheetSent && !siakad.sending) {
+            kirimKeGoogleSheet();
+          }
+        }, 80);
       }
 
       // Switch name input to database-driven dropdown
@@ -3014,6 +3030,7 @@
       if (data.type === 'siakad-lab-init') {
         applySiakadInit(data);
       } else if (data.type === 'siakad-lab-saved') {
+        if (siakadSendTimer) { clearTimeout(siakadSendTimer); siakadSendTimer = null; }
         siakad.sending = false;
         siakad.sent = true;
         state.sheetSent = true;
@@ -3027,6 +3044,7 @@
         statusEl.textContent = 'Hasil berhasil disimpan ke SIAKAD Merdeka dan otomatis terhubung ke Nilai TP.';
         statusEl.style.color = '#15803d';
       } else if (data.type === 'siakad-lab-save-error') {
+        if (siakadSendTimer) { clearTimeout(siakadSendTimer); siakadSendTimer = null; }
         siakad.sending = false;
         sfx.err();
         const btn = document.getElementById('btn-kirim-sheet');
@@ -3779,6 +3797,8 @@
       };
     }
 
+    let siakadSendTimer = null;
+
     async function kirimKeGoogleSheet() {
       const btn = document.getElementById('btn-kirim-sheet');
       const statusEl = document.getElementById('status-kirim');
@@ -3792,12 +3812,24 @@
         btn.textContent = 'Menyimpan ke SIAKAD...';
         statusEl.textContent = 'Menyimpan hasil praktikum ke database SIAKAD Merdeka...';
         statusEl.style.color = '#475569';
+        if (siakadSendTimer) clearTimeout(siakadSendTimer);
+        siakadSendTimer = setTimeout(() => {
+          if (siakad.sending && !siakad.sent && !state.sheetSent) {
+            siakad.sending = false;
+            btn.disabled = false;
+            btn.textContent = 'Coba Simpan Lagi';
+            btn.className = 'btn btn-primary btn-block';
+            statusEl.textContent = 'Server belum merespons dalam 15 detik. Pastikan koneksi internet stabil lalu tekan "Coba Simpan Lagi".';
+            statusEl.style.color = '#be123c';
+          }
+        }, 15000);
         try {
           window.parent.postMessage(
             Object.assign({ type: 'siakad-lab-result' }, buildPayload()),
             window.location.origin
           );
         } catch (err) {
+          if (siakadSendTimer) { clearTimeout(siakadSendTimer); siakadSendTimer = null; }
           siakad.sending = false;
           btn.disabled = false;
           btn.textContent = 'Coba Simpan Lagi';
