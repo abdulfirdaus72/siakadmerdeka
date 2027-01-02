@@ -121,6 +121,17 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
     : null;
   const isActiveQuizPaused = Boolean(liveActiveQuiz && !liveActiveQuiz.isOpen);
 
+  // Automatically hide review/explanation drawer when the teacher pauses a quiz
+  useEffect(() => {
+    if (!expandedQuizResultId) return;
+    const expandedAttempt = quizAttempts.find((qa) => qa.id === expandedQuizResultId);
+    if (!expandedAttempt) return;
+    const parentQuiz = quizzes.find((q) => q.id === expandedAttempt.quizId);
+    if (!parentQuiz || !parentQuiz.isOpen) {
+      setExpandedQuizResultId(null);
+    }
+  }, [expandedQuizResultId, quizAttempts, quizzes]);
+
   useEffect(() => {
     if (!activeQuiz || isActiveQuizPaused || submittingQuiz) return;
     if (secondsLeft <= 0) {
@@ -142,7 +153,7 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
           );
           setActiveQuiz(null);
           setViolationAlert(null);
-          setExpandedQuizResultId(attempt.id);
+          setExpandedQuizResultId(liveActiveQuiz?.isOpen ? attempt.id : null);
           const detailText =
             typeof attempt.essayMaxScore === 'number' && attempt.essayMaxScore > 0
               ? `PG ${attempt.mcqScore ?? 0}/${attempt.mcqMaxScore ?? 80} · Uraian ${attempt.essayScore ?? 0}/${attempt.essayMaxScore}`
@@ -275,7 +286,7 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
       );
       setActiveQuiz(null);
       setViolationAlert(null);
-      setExpandedQuizResultId(attempt.id);
+      setExpandedQuizResultId(liveActiveQuiz?.isOpen ? attempt.id : null);
       const detailText =
         typeof attempt.essayMaxScore === 'number' && attempt.essayMaxScore > 0
           ? `PG ${attempt.mcqScore ?? 0}/${attempt.mcqMaxScore ?? 80} · Uraian ${attempt.essayScore ?? 0}/${attempt.essayMaxScore}`
@@ -1177,7 +1188,7 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
               const hasEssayQuiz = qz.questions.some((q) => q.type === 'essay');
               const quizKktp = resolveQuizKktp(studentClass?.gradeLevel, subj?.kktp);
               const kktpInfo = attempt ? getSk1KktpStatus(Math.max(0, attempt.score), quizKktp) : null;
-              const isResultExpanded = attempt && expandedQuizResultId === attempt.id;
+              const isResultExpanded = Boolean(attempt && isQuizOpen && expandedQuizResultId === attempt.id);
 
               return (
                 <div
@@ -1246,7 +1257,7 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
-                      {attempt && (
+                      {attempt && isQuizOpen && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1258,6 +1269,12 @@ export const SiswaViews: React.FC<SiswaViewsProps> = ({ activeTab, onNavigateTab
                         >
                           {isResultExpanded ? 'Tutup Pembahasan' : 'Pembahasan & Rincian'}
                         </button>
+                      )}
+                      {attempt && !isQuizOpen && (
+                        <span className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-[11px] font-medium text-amber-800 whitespace-nowrap">
+                          <PauseCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Pembahasan disembunyikan</span>
+                        </span>
                       )}
                       {attempt ? (
                         <span className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2 text-xs font-semibold text-slate-600 whitespace-nowrap">

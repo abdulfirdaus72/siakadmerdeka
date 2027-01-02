@@ -1308,6 +1308,74 @@
       box-shadow: 0 12px 30px rgba(15, 23, 42, 0.25);
     }
 
+    .explore-modal-card {
+      background: #fff;
+      border-radius: 18px;
+      padding: 18px;
+      max-width: 460px;
+      width: 100%;
+      max-height: 85vh;
+      overflow-y: auto;
+      box-shadow: 0 18px 40px rgba(15, 23, 42, 0.32);
+      border: 1px solid var(--border-soft);
+    }
+
+    .explore-modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 12px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border-soft);
+    }
+
+    .explore-modal-progress {
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--primary);
+    }
+
+    .explore-close-btn {
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      border: 1px solid var(--border-soft);
+      background: var(--surface-alt);
+      color: var(--navy);
+      font-size: 20px;
+      line-height: 1;
+      font-weight: 700;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+
+    .explore-close-btn:hover {
+      background: #e2e8f0;
+    }
+
+    .detail-reopen-btn {
+      width: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      text-align: left;
+      background: transparent;
+      border: 0;
+      padding: 0;
+      cursor: pointer;
+      color: inherit;
+      font: inherit;
+    }
+
+    .detail-reopen-btn:hover strong {
+      text-decoration: underline;
+    }
+
     /* Collapsible details */
     details.acc {
       border: 1px solid var(--border-soft);
@@ -2005,6 +2073,20 @@
     </div>
   </div>
 
+  <!-- EXPLORATION EXPLANATION POP-UP MODAL -->
+  <div id="explore-modal-bg" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="explore-modal-heading">
+    <div class="explore-modal-card">
+      <div class="explore-modal-head">
+        <span id="explore-modal-progress" class="explore-modal-progress">Eksplorasi Komponen</span>
+        <button type="button" class="explore-close-btn" aria-label="Tutup penjelasan" onclick="closeExploreModal()">&times;</button>
+      </div>
+      <div id="explore-modal-content"></div>
+      <div style="margin-top:16px;">
+        <button type="button" class="btn btn-primary btn-block" onclick="closeExploreModal()">Mengerti / Tutup</button>
+      </div>
+    </div>
+  </div>
+
   <script>
     // =========================================================================
     // PENGATURAN GURU: TEMPEL URL WEB APP APPS SCRIPT (berakhiran /exec) DI SINI
@@ -2405,6 +2487,33 @@
       const cb = modalCallback;
       closeModal();
       if (typeof cb === 'function') cb();
+    });
+
+    function openExploreModal(contentHtml, progressText) {
+      const bg = document.getElementById('explore-modal-bg');
+      const body = document.getElementById('explore-modal-content');
+      const prog = document.getElementById('explore-modal-progress');
+      if (!bg || !body) return;
+      if (prog) prog.textContent = progressText || 'Eksplorasi Komponen';
+      body.innerHTML = contentHtml;
+      bg.classList.add('show');
+    }
+
+    function closeExploreModal() {
+      const bg = document.getElementById('explore-modal-bg');
+      if (bg) bg.classList.remove('show');
+    }
+
+    document.getElementById('explore-modal-bg').addEventListener('click', (e) => {
+      if (e.target && e.target.id === 'explore-modal-bg') {
+        closeExploreModal();
+      }
+    });
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        closeExploreModal();
+      }
     });
 
     // -------------------------------------------------------------------------
@@ -2916,11 +3025,9 @@
       const spot = document.getElementById('spot-' + id);
       if (spot) spot.classList.add('done', 'selected');
 
-      const box = document.getElementById('hw-detail');
-      box.classList.remove('empty');
-      box.innerHTML = `
+      const detailHtml = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <h3 style="margin:0;color:var(--navy);">${esc(h.name)}</h3>
+          <h3 id="explore-modal-heading" style="margin:0;color:var(--navy);">${esc(h.name)}</h3>
           <span class="badge ${h.badge}">Kategori: ${h.cat}</span>
         </div>
         <div class="detail-meta">
@@ -2929,8 +3036,20 @@
           <div class="detail-kv"><strong>Fakta Cepat</strong>${esc(h.fakta)}</div>
         </div>
       `;
+      const box = document.getElementById('hw-detail');
+      box.classList.remove('empty');
+      box.innerHTML = `
+        <button type="button" class="detail-reopen-btn" onclick="selectHW('${h.id}')">
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:600;">Terakhir dilihat</div>
+            <strong style="font-size:13.5px;color:var(--navy);">${esc(h.name)}</strong>
+          </div>
+          <span class="badge ${h.badge}">Buka lagi</span>
+        </button>
+      `;
       renderT1Progress();
       saveState();
+      openExploreModal(detailHtml, `Hardware (${state.exploredHW.length}/${HW_DATA.length})`);
     }
 
     function selectSW(key) {
@@ -2947,11 +3066,9 @@
       st.textContent = 'Paham ✓';
       st.className = 'badge badge-ok';
 
-      const box = document.getElementById('sw-detail');
-      box.classList.remove('empty');
-      box.innerHTML = `
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
-          <h3 style="margin:0;color:var(--navy);">${esc(s.title)}</h3>
+      const detailHtml = `
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+          <h3 id="explore-modal-heading" style="margin:0;color:var(--navy);">${esc(s.title)}</h3>
           <span class="badge badge-ok">Software</span>
         </div>
         <div class="detail-meta">
@@ -2960,8 +3077,20 @@
           <div class="detail-kv"><strong>Keterkaitan</strong>${esc(s.keterkaitan)}</div>
         </div>
       `;
+      const box = document.getElementById('sw-detail');
+      box.classList.remove('empty');
+      box.innerHTML = `
+        <button type="button" class="detail-reopen-btn" onclick="selectSW('${key}')">
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:600;">Terakhir dilihat</div>
+            <strong style="font-size:13.5px;color:var(--navy);">${esc(s.title)}</strong>
+          </div>
+          <span class="badge badge-ok">Buka lagi</span>
+        </button>
+      `;
       renderT1Progress();
       saveState();
+      openExploreModal(detailHtml, `Software (${state.exploredSW.length}/3)`);
     }
 
     function selectBW(id) {
@@ -2976,11 +3105,9 @@
       const st = document.getElementById('bw-st-' + id);
       if (st) { st.textContent = '✓'; st.className = 'badge badge-ok'; }
 
-      const box = document.getElementById('bw-detail');
-      box.classList.remove('empty');
-      box.innerHTML = `
+      const detailHtml = `
         <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-          <h3 style="margin:0;color:var(--navy);">${esc(r.title)}</h3>
+          <h3 id="explore-modal-heading" style="margin:0;color:var(--navy);">${esc(r.title)}</h3>
           <span class="badge badge-navy">Brainware</span>
         </div>
         <div class="detail-meta">
@@ -2988,8 +3115,20 @@
           <div class="detail-kv"><strong>Contoh di SMA Negeri 1 Cililin</strong>${esc(r.contoh)}</div>
         </div>
       `;
+      const box = document.getElementById('bw-detail');
+      box.classList.remove('empty');
+      box.innerHTML = `
+        <button type="button" class="detail-reopen-btn" onclick="selectBW('${r.id}')">
+          <div>
+            <div style="font-size:11px;color:var(--muted);font-weight:600;">Terakhir dilihat</div>
+            <strong style="font-size:13.5px;color:var(--navy);">${esc(r.title)}</strong>
+          </div>
+          <span class="badge badge-navy">Buka lagi</span>
+        </button>
+      `;
       renderT1Progress();
       saveState();
+      openExploreModal(detailHtml, `Brainware (${state.exploredBW.length}/${BW_DATA.length})`);
     }
 
     function renderT1Progress() {

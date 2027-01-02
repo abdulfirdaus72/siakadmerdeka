@@ -103,6 +103,7 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
     updateQuiz,
     toggleQuizOpen,
     deleteQuiz,
+    clearAllAssignmentsAndQuizzes,
     resetQuizAttempts,
     supabaseQuizNotice,
     legacyFirestoreQuizCount,
@@ -114,6 +115,8 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
     updateStudentGrade,
   } = useAcademic();
   const [importingLegacyQuizzes, setImportingLegacyQuizzes] = useState(false);
+  const [confirmClearAllLms, setConfirmClearAllLms] = useState(false);
+  const [isClearingAllLms, setIsClearingAllLms] = useState(false);
 
   const teacherSubjects = subjects.filter((s) => s.teacherId === activeUser.id);
   const [selectedSubjectId, setSelectedSubjectId] = useState(
@@ -1001,6 +1004,27 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {(assignments.length > 0 ||
+              submissions.length > 0 ||
+              quizzes.length > 0 ||
+              quizAttempts.length > 0) && (
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearAllLms((prev) => !prev);
+                  setFormError(null);
+                }}
+                disabled={isClearingAllLms}
+                className={`inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-semibold transition-colors whitespace-nowrap disabled:opacity-50 ${
+                  confirmClearAllLms
+                    ? 'border-red-300 bg-red-50 text-red-800'
+                    : 'border-red-200 bg-white text-red-700 hover:bg-red-50'
+                }`}
+              >
+                <Trash2 className="h-4 w-4" aria-hidden="true" />
+                <span>Kosongkan Tugas &amp; Kuis</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={() => setShowImportPanel((prev) => !prev)}
@@ -1051,6 +1075,69 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
             </button>
           </div>
         </div>
+
+        {confirmClearAllLms && (
+          <div className="flex flex-col gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+            <div className="space-y-0.5">
+              <p className="text-xs font-bold text-red-950">
+                Kosongkan seluruh database Tugas dan Kuis Online?
+              </p>
+              <p className="text-xs text-red-900">
+                Tindakan ini akan menghapus permanen{' '}
+                <span className="font-mono font-bold">{assignments.length}</span> tugas,{' '}
+                <span className="font-mono font-bold">{submissions.length}</span> pengumpulan siswa,{' '}
+                <span className="font-mono font-bold">{quizzes.length}</span> kuis online, dan{' '}
+                <span className="font-mono font-bold">{quizAttempts.length}</span> hasil kuis di semua kelas.
+                Data materi dan TP tetap aman.
+              </p>
+            </div>
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setConfirmClearAllLms(false)}
+                disabled={isClearingAllLms}
+                className="inline-flex min-h-[40px] items-center rounded-xl border border-red-200 bg-white px-3.5 text-xs font-semibold text-slate-700 hover:bg-slate-50"
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isClearingAllLms}
+                onClick={() => {
+                  void (async () => {
+                    setIsClearingAllLms(true);
+                    setFormError(null);
+                    try {
+                      const res = await clearAllAssignmentsAndQuizzes();
+                      setConfirmClearAllLms(false);
+                      setEditingAssignmentId(null);
+                      setConfirmDeleteAssignmentId(null);
+                      setEditingQuizId(null);
+                      setConfirmDeleteQuizId(null);
+                      setExpandedQuizAttemptsId(null);
+                      setShowNewForm(false);
+                      showToast(
+                        `Database berhasil dikosongkan: ${res.deletedAssignments} tugas, ${res.deletedSubmissions} pengumpulan, ${res.deletedQuizzes} kuis online, dan ${res.deletedAttempts} hasil kuis telah dihapus.`
+                      );
+                    } catch (err) {
+                      setFormError(
+                        err instanceof Error
+                          ? err.message
+                          : 'Gagal mengosongkan database tugas dan kuis online.'
+                      );
+                    } finally {
+                      setIsClearingAllLms(false);
+                    }
+                  })();
+                }}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl bg-red-600 px-3.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+              >
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>{isClearingAllLms ? 'Mengosongkan...' : 'Ya, Kosongkan Semua'}</span>
+              </button>
+            </div>
+          </div>
+        )}
 
         {FilterBar}
 
@@ -2188,8 +2275,8 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                         <p className="text-xs font-medium text-red-900">
                           Hapus tugas <span className="font-bold">{asg.title}</span>?
                           {asgSubs.length > 0
-                            ? ` ${asgSubs.length} kiriman siswa juga akan ikut terhapus.`
-                            : ' Tindakan ini tidak dapat dibatalkan.'}
+                            ? ` Seluruh ${asgSubs.length} data pengumpulan siswa juga akan ikut terhapus permanen dari database.`
+                            : ' Tugas beserta seluruh data pengumpulan siswanya di database akan dihapus permanen.'}
                         </p>
                         <div className="flex items-center gap-2 shrink-0">
                           <button
@@ -2929,8 +3016,8 @@ export const GuruViews: React.FC<GuruViewsProps> = ({ activeTab, onNavigateTab }
                         <p className="text-xs font-medium text-red-900">
                           Hapus kuis <span className="font-bold">{qz.title}</span>?
                           {attempts.length > 0
-                            ? ` ${attempts.length} hasil pengerjaan siswa juga akan ikut terhapus.`
-                            : ' Tindakan ini tidak dapat dibatalkan.'}
+                            ? ` Seluruh ${attempts.length} data hasil pengerjaan siswa juga akan ikut terhapus permanen dari database.`
+                            : ' Kuis beserta seluruh data hasil pengerjaannya di database akan dihapus permanen.'}
                         </p>
                         <div className="flex items-center gap-2 shrink-0">
                           <button

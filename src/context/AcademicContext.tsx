@@ -239,6 +239,12 @@ interface AcademicContextValue extends AcademicState {
   ) => Promise<void>;
   toggleQuizOpen: (id: string, isOpen: boolean) => Promise<void>;
   deleteQuiz: (id: string) => Promise<void>;
+  clearAllAssignmentsAndQuizzes: () => Promise<{
+    deletedAssignments: number;
+    deletedSubmissions: number;
+    deletedQuizzes: number;
+    deletedAttempts: number;
+  }>;
   resetQuizAttempts: (attemptIds: string[]) => Promise<number>;
   supabaseQuizNotice: string | null;
   legacyFirestoreQuizCount: number;
@@ -2425,12 +2431,20 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const cleanId = clampText(id, 128);
     if (!cleanId) return;
-    const relatedSubIds = state.submissions
-      .filter((s) => s.assignmentId === cleanId)
-      .map((s) => s.id);
+
+    const subIdSet = new Set<string>(
+      state.submissions.filter((s) => s.assignmentId === cleanId).map((s) => s.id)
+    );
+
     try {
+      // Query Firestore directly so submissions not currently cached in local state are also deleted
+      const subSnap = await getDocs(
+        query(collection(db, 'lms_submissions'), where('assignmentId', '==', cleanId), limit(500))
+      );
+      subSnap.docs.forEach((d) => subIdSet.add(d.id));
+
       const refs = [
-        ...relatedSubIds.map((subId) => doc(db, 'lms_submissions', subId)),
+        ...Array.from(subIdSet).map((subId) => doc(db, 'lms_submissions', subId)),
         doc(db, 'lms_assignments', cleanId),
       ];
       for (let i = 0; i < refs.length; i += 200) {
@@ -2438,6 +2452,14 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         refs.slice(i, i + 200).forEach((ref) => batch.delete(ref));
         await batch.commit();
       }
+
+      setState((prev) => ({
+        ...prev,
+        assignments: prev.assignments.filter((a) => a.id !== cleanId),
+        submissions: prev.submissions.filter(
+          (s) => s.assignmentId !== cleanId && !subIdSet.has(s.id)
+        ),
+      }));
     } catch (err) {
       console.error('Firestore Delete Assignment Error:', {
         operationType: OperationType.DELETE,
@@ -2580,18 +2602,139 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     }
     const cleanId = clampText(id, 128);
     if (!cleanId) return;
+
+    // Delete related quiz_attempts explicitly first (even if FK ON DELETE CASCADE exists)
+    const { error: attemptsError } = await supabase
+      .from('quiz_attempts')
+      .delete()
+      .eq('quiz_id', cleanId);
+    if (attemptsError) {
+      const msg = formatSupabaseQuizError(attemptsError, 'menghapus');
+      setSupabaseQuizNotice(msg);
+      throw new Error(msg);
+    }
+
     const { error } = await supabase.from('lms_quizzes').delete().eq('id', cleanId);
     if (error) {
       const msg = formatSupabaseQuizError(error, 'menghapus');
       setSupabaseQuizNotice(msg);
       throw new Error(msg);
     }
+
+    // Best-effort cleanup of any legacy Firestore quiz doc / attempts with matching ID
+    try {
+      const legacyAttSnap = await getDocs(
+        query(collection(db, 'quiz_attempts'), where('quizId', '==', cleanId), limit(500))
+      );
+      const batch = writeBatch(db);
+      legacyAttSnap.docs.forEach((d) => batch.delete(d.ref));
+      batch.delete(doc(db, 'lms_quizzes', cleanId));
+      await batch.commit();
+    } catch {
+      // Ignore if legacy Firestore docs do not exist or are unused
+    }
+
     setSupabaseQuizNotice(null);
     setState((prev) => ({
       ...prev,
       quizzes: prev.quizzes.filter((q) => q.id !== cleanId),
       quizAttempts: prev.quizAttempts.filter((qa) => qa.quizId !== cleanId),
     }));
+  };
+
+  const clearAllAssignmentsAndQuizzes = async (): Promise<{
+    deletedAssignments: number;
+    deletedSubmissions: number;
+    deletedQuizzes: number;
+    deletedAttempts: number;
+  }> => {
+    if (!authUser || !authUser.emailVerified) {
+      throw new Error('Silakan masuk dengan akun Google terverifikasi terlebih dahulu.');
+    }
+
+    const deleteAllFirestoreDocs = async (colName: string): Promise<number> => {
+      let deleted = 0;
+      for (let round = 0; round < 10; round += 1) {
+        const snap = await getDocs(query(collection(db, colName), limit(500)));
+        if (snap.empty) break;
+        const docs = snap.docs;
+        for (let i = 0; i < docs.length; i += 200) {
+          const batch = writeBatch(db);
+          docs.slice(i, i + 200).forEach((d) => batch.delete(d.ref));
+          await batch.commit();
+        }
+        deleted += docs.length;
+        if (docs.length < 500) break;
+      }
+      return deleted;
+    };
+
+    const deleteAllSupabaseRows = async (
+      tableName: 'quiz_attempts' | 'lms_quizzes'
+    ): Promise<number> => {
+      let deleted = 0;
+      for (let round = 0; round < 10; round += 1) {
+        const { data, error } = await supabase.from(tableName).select('id').limit(500);
+        if (error) {
+          throw new Error(formatSupabaseQuizError(error, 'menghapus'));
+        }
+        const ids = ((data ?? []) as Array<{ id?: unknown }>)
+          .map((row) => String(row.id ?? '').trim())
+          .filter(Boolean);
+        if (ids.length === 0) break;
+        for (let i = 0; i < ids.length; i += 200) {
+          const chunk = ids.slice(i, i + 200);
+          const { error: delError } = await supabase.from(tableName).delete().in('id', chunk);
+          if (delError) {
+            throw new Error(formatSupabaseQuizError(delError, 'menghapus'));
+          }
+        }
+        deleted += ids.length;
+        if (ids.length < 500) break;
+      }
+      return deleted;
+    };
+
+    let deletedSubmissions = 0;
+    let deletedAssignments = 0;
+    let deletedAttempts = 0;
+    let deletedQuizzes = 0;
+
+    try {
+      deletedSubmissions = await deleteAllFirestoreDocs('lms_submissions');
+      deletedAssignments = await deleteAllFirestoreDocs('lms_assignments');
+    } catch (err) {
+      throw new Error(formatLmsItemError(err, 'tugas dan pengumpulan', 'mengosongkan'));
+    }
+
+    try {
+      deletedAttempts = await deleteAllSupabaseRows('quiz_attempts');
+      deletedQuizzes = await deleteAllSupabaseRows('lms_quizzes');
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal mengosongkan kuis online.';
+      setSupabaseQuizNotice(msg);
+      throw new Error(msg);
+    }
+
+    // Best-effort cleanup of any legacy Firestore quiz docs & attempts
+    try {
+      await deleteAllFirestoreDocs('quiz_attempts');
+      await deleteAllFirestoreDocs('lms_quizzes');
+      setLegacyFirestoreQuizCount(0);
+    } catch {
+      // Non-blocking if legacy Firestore quiz collections are empty/unused
+    }
+
+    setSupabaseQuizNotice(null);
+    setState((prev) => ({
+      ...prev,
+      assignments: [],
+      submissions: [],
+      quizzes: [],
+      quizAttempts: [],
+    }));
+
+    return { deletedAssignments, deletedSubmissions, deletedQuizzes, deletedAttempts };
   };
 
   const importLegacyFirestoreQuizzes = async (): Promise<number> => {
@@ -3359,6 +3502,7 @@ export const AcademicProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         updateQuiz,
         toggleQuizOpen,
         deleteQuiz,
+        clearAllAssignmentsAndQuizzes,
         resetQuizAttempts,
         supabaseQuizNotice,
         legacyFirestoreQuizCount,
